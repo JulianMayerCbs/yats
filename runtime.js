@@ -3,7 +3,7 @@ const require = (() => {
   const modules = {
   './data': (module, require) => {
 const tables = new Map();
-let version = 0;
+let version = Date.now();
 
 module.exports = {
   own: false,
@@ -11,9 +11,9 @@ module.exports = {
   read: name => tables.get(name) || '',
   write(name, content) {
     tables.set(name, content);
-    version++;
+    version = Math.max(version + 1, Date.now());
   },
-  updated: () => null,
+  updated: () => new Date(version).toISOString(),
   revisionOf: () => version,
 };
 

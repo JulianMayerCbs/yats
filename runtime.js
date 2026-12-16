@@ -386,6 +386,8 @@ function analyse({ until = today() } = {}) {
   const bookings = store.load();
 
   const first = bookings.reduce((m, b) => (b.date < m ? b.date : m), bookings[0]?.date || until);
+  // Die erste ISO-Woche kann im Vorjahr beginnen. Diese Fülltage gehören nur ins Raster.
+  const firstYearStart = first.slice(0, 4) + '-01-01';
   const byDate = new Map();
   for (const b of bookings) {
     if (!byDate.has(b.date)) byDate.set(b.date, []);
@@ -399,7 +401,7 @@ function analyse({ until = today() } = {}) {
   for (let date = mondayOf(first); date <= addDays(mondayOf(endDate), 6); date = addDays(date, 1)) {
     const soll = sollOf(date);
     const list = date <= until ? byDate.get(date) || [] : []; // künftige Tage zählen noch nicht
-    const day = { date, soll: date <= until ? soll : 0, holiday: holidayName(date),
+    const day = { date, soll: date >= firstYearStart && date <= until ? soll : 0, holiday: holidayName(date),
       billable: 0, travel: 0, unbilled: 0, absence: 0, teilzeit: 0, fza: 0, fzv: 0, forecast: 0, offBillable: 0, offTravel: 0, offTravelIntl: 0, offOther: 0, rollHours: 0, approved: 0 };
     for (const b of list) {
       const h = b.hours;
@@ -455,7 +457,7 @@ function analyse({ until = today() } = {}) {
   const group = keyOf => {
     const m = {};
     for (const d of days.values()) {
-      if (d.date > until && !d.approved) continue;
+      if ((d.date < firstYearStart || d.date > until) && !d.approved) continue;
       const g = (m[keyOf(d.date)] = m[keyOf(d.date)] || Object.fromEntries(sumKeys.map(k => [k, 0])));
       for (const k of sumKeys) g[k] += d[k];
     }

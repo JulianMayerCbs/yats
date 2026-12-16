@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="data:,">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YATS Demo – Pre-Booked</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="auswertung.css">
+  <link rel="stylesheet" href="budget.css">
+</head>
+<body class="an" spellcheck="false">
+  <div class="demo-note"><b>YATS · Demo</b> Deine Eingaben werden weder gespeichert noch gesendet. Zum Zurücksetzen die Zeiterfassung neu laden.</div>
+  <header class="bar">
+    <button id="back" class="back" title="Zurück zur Zeiterfassung (Alt+←)">‹ Zeiterfassung</button>
+    <b>Pre-Booked</b>
+    <span class="muted">Vorausbuchungen und ihre Abarbeitung</span>
+    <div class="spacer"></div>
+    <span id="asOf" class="muted"></span>
+  </header>
+
+  <main class="an-main">
+    <section id="kpis" class="kpis"></section>
+    <div id="budgets" class="budgets"></div>
+
+    <p class="muted rules">
+      Pre-Booked = Kundenbuchungen mit „FORECAST“ im internen Text (ältere im Rechnungstext; vorausgebucht, beim Kunden schon abgerechnet).
+      Abarbeitung = Buchungen auf Zentrale für Unsinn – Admin, deren <b>interner Text</b> den Suchbegriff des Kunden exakt enthält
+      (ganzes Wort, Groß/klein beachtet, z. B. „<span id="example">Kundenname</span>“); der Rechnungstext bleibt der Text für den Kunden und zählt nicht.
+      Es zählen nur Admin-Buchungen am oder nach dem Tag der ersten Vorausbuchung (Anlagedatum in YATS, sonst
+      Buchungsdatum); frühere Admin-Buchungen mit dem Suchbegriff bleiben außen vor.
+    </p>
+  </main>
+  <script src="runtime.js"></script>
+  <script src="brands.js"></script>
+  <script src="budget.js"></script>
+  <script src="back.js"></script>
+</body>
+</html>

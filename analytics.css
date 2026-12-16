@@ -1,0 +1,88 @@
+/* Analytics – freie Auswertung (Pivot, Grafik, Liste); Farb-Tokens aus style.css */
+body.ax { display: block; overflow: auto; }
+.ax .bar { position: sticky; top: 0; z-index: 6; flex-wrap: wrap; }
+.ax .bar input[type=date] { padding: 2px 6px; border: 1px solid var(--border-strong); border-radius: 6px; }
+.tabs { display: flex; gap: 4px; }
+.tabs button.on { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+.ax-main { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 14px; padding: 14px; align-items: start; }
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+.panel h2 { font-size: 13px; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.panel-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.panel-head h2 { margin: 0; }
+.work { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.fields { position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow: auto; }
+.hint { font-size: 12px; margin: 0 0 8px; line-height: 1.4; }
+
+/* Felder und Ablagezonen */
+.zone { display: flex; flex-wrap: wrap; gap: 6px; min-height: 32px; padding: 4px; border: 1px dashed transparent; border-radius: 6px; flex: 1; align-items: center; }
+.zone.list { flex-direction: column; align-items: stretch; margin-bottom: 12px; }
+.zones .zone { border-color: var(--border-strong); background: var(--bg); }
+.zone.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+.zone:empty::after { content: 'Feld hierher ziehen'; color: var(--muted); font-size: 12px; padding: 0 6px; }
+.zone.list:empty::after { content: 'alle Felder im Einsatz'; }
+.zrow { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.zl { width: 60px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.zrow.opts { flex-wrap: wrap; gap: 16px; margin: 10px 0 0; font-size: 13px; }
+.zrow.opts select { padding: 2px 4px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--panel); }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 9px; border: 1px solid var(--border-strong);
+  border-radius: 14px; background: var(--panel); cursor: grab; user-select: none; font-size: 13px; white-space: nowrap; }
+.chip:hover { border-color: var(--accent); }
+.chip.dragging { opacity: .4; }
+.chip.filtered { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.chip .n { font-size: 11px; color: var(--accent); font-weight: 600; }
+.chip button { border: 0; background: none; padding: 0 4px; font-size: 12px; color: var(--muted); line-height: 1; }
+.chip button:hover { color: var(--text); }
+.presets { display: flex; flex-direction: column; gap: 4px; }
+.presets button { text-align: left; font-size: 13px; }
+
+/* Werte-Filter (Popover) */
+.pop { position: fixed; z-index: 20; width: 300px; max-height: 420px; display: flex; flex-direction: column; gap: 6px;
+  background: var(--panel); border: 1px solid var(--border-strong); border-radius: 8px; padding: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+.pop input[type=search] { padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: 6px; }
+.pop .vals { overflow: auto; flex: 1; display: flex; flex-direction: column; }
+.pop label { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; font-size: 13px; }
+.pop label span:first-of-type { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pop label .h { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+.pop .acts { display: flex; gap: 6px; }
+
+/* Pivot und Liste */
+.table-wrap { overflow: auto; }
+.pivot-wrap { max-height: 560px; }
+.list-wrap { max-height: 520px; }
+table { border-collapse: separate; border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; font-size: 13px; }
+th, td { padding: 4px 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+th { position: sticky; top: 0; background: var(--panel); font-weight: 600; font-size: 12px; color: var(--muted); z-index: 1; }
+th.l, td.l { text-align: left; }
+#pivot td.c { cursor: pointer; }
+#pivot td.c:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
+#pivot td.c.sel { outline: 2px solid var(--accent); outline-offset: -2px; font-weight: 700; }
+#pivot td.zero { color: var(--border-strong); }
+#pivot td.rk { color: var(--text); font-weight: 500; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
+#pivot td.rk.rep { color: transparent; }
+#pivot tr.sub td { background: var(--bg); font-weight: 600; }
+#pivot tr.tot td, #pivot td.tot, #pivot th.tot { font-weight: 700; }
+#pivot tr.tot td { border-top: 2px solid var(--border-strong); position: sticky; bottom: 0; background: var(--panel); }
+#list th { cursor: pointer; }
+#list th.on::after { content: ' ▾'; }
+#list th.on.asc::after { content: ' ▴'; }
+#list td.txt { white-space: normal; min-width: 260px; max-width: 480px; text-align: left; }
+#list tr.sum td { font-weight: 700; border-top: 2px solid var(--border-strong); }
+.selchip { display: inline-flex; gap: 6px; align-items: center; padding: 1px 4px 1px 9px; border-radius: 12px; font-size: 12px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel)); border: 1px solid var(--accent); }
+.selchip button { border: 0; background: none; padding: 0 4px; }
+
+/* Grafik */
+.chart svg { width: 100%; display: block; }
+.chart .axis { stroke: var(--border-strong); stroke-width: 1; }
+.chart .grid { stroke: var(--border); stroke-width: 1; }
+.chart text { fill: var(--muted); font-size: 11px; }
+.chart .hit { fill: transparent; cursor: pointer; }
+.chart .hit:hover { fill: rgba(0, 0, 0, .04); }
+.chart .empty { fill: var(--muted); font-size: 13px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.tip { position: fixed; z-index: 30; pointer-events: none; background: var(--text); color: var(--panel); border-radius: 6px;
+  padding: 6px 9px; font-size: 12px; line-height: 1.45; max-width: 360px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.tip b { font-weight: 600; }
+.tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+.pop[hidden], .tip[hidden] { display: none; } /* display:flex würde das hidden-Attribut sonst aushebeln */

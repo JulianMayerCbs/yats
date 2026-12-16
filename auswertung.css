@@ -1,0 +1,53 @@
+/* Auswertungsfenster – nutzt die Farb-Tokens aus style.css */
+body.an { display: block; overflow: auto; --pos: #2e7d4f; --neg: #b3402e; }
+.an .bar { position: sticky; top: 0; z-index: 5; }
+.tabs { display: flex; gap: 4px; margin-left: 16px; }
+.tabs button.on { background: var(--accent); color: var(--panel); border-color: var(--accent); }
+.an-main { max-width: 1280px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.kpi .k { font-size: 12px; color: var(--muted); }
+.kpi .v { font-size: 22px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.kpi .s { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.kpi.hero { border-color: var(--accent); }
+.pos { color: var(--pos); }
+.neg { color: var(--neg); }
+
+.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+.panel-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.panel h2 { font-size: 15px; margin: 0; }
+.chart svg { width: 100%; height: 220px; display: block; }
+.chart .axis { stroke: var(--border-strong); stroke-width: 1; }
+.chart .grid { stroke: var(--border); stroke-width: 1; }
+.chart .line { fill: none; stroke: var(--accent); stroke-width: 2; }
+.chart .area { fill: var(--accent); opacity: .12; }
+.chart text { fill: var(--muted); font-size: 11px; }
+
+.table-wrap { overflow: auto; max-height: 520px; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { padding: 4px 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+th { position: sticky; top: 0; background: var(--panel); font-weight: 600; font-size: 12px; color: var(--muted); }
+th:first-child, td:first-child, td.l { text-align: left; }
+td.zero { color: var(--border-strong); }
+tr.future td { opacity: .45; }
+tr.sum td { font-weight: 600; border-top: 2px solid var(--border-strong); }
+.badge { display: inline-block; padding: 0 6px; border-radius: 9px; font-size: 11px; }
+.badge.ok { background: color-mix(in srgb, var(--pos) 18%, transparent); color: var(--pos); }
+.badge.fehlt { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
+.badge.zuviel { background: color-mix(in srgb, var(--neg) 18%, transparent); color: var(--neg); }
+.rules { font-size: 12px; line-height: 1.5; }
+code { font-size: 12px; }
+.warn { color: var(--warn); }
+.chart .bar.worked { fill: var(--accent); }
+.chart .bar.approved { fill: var(--pos); opacity: .8; }
+.chart .quote { fill: none; stroke: var(--warn); stroke-width: 2; }
+.chart .quote-dot { fill: var(--warn); }
+.chart .ref { stroke: var(--warn); stroke-dasharray: 4 4; opacity: .5; }
+.chart svg { height: 240px; }
+.legend-inline.cust { flex-wrap: wrap; gap: 4px 12px; }
+.legend-inline.cust span { white-space: nowrap; }
+.legend-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.legend-inline .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-left: 8px; }
+.key.worked { background: var(--accent); } .key.approved { background: var(--pos); } .key.quote { background: var(--warn); height: 3px; }
+.badge.assumed { background: color-mix(in srgb, var(--muted) 18%, transparent); color: var(--muted); }

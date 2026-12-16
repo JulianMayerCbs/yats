@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="data:,">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YATS Demo – Utilization</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="auswertung.css">
+</head>
+<body class="an" spellcheck="false">
+  <div class="demo-note"><b>YATS · Demo</b> Deine Eingaben werden weder gespeichert noch gesendet. Zum Zurücksetzen die Zeiterfassung neu laden.</div>
+  <header class="bar">
+    <button id="back" class="back" title="Zurück zur Zeiterfassung (Alt+←)">‹ Zeiterfassung</button>
+    <b>Utilization</b>
+    <div id="years" class="tabs"></div>
+    <div class="spacer"></div>
+    <span id="asOf" class="muted"></span>
+  </header>
+
+  <main class="an-main">
+    <section id="kpis" class="kpis"></section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Rollstunden und Billable-Quote je Monat</h2>
+        <span class="legend-inline">
+          <span class="key worked"></span>gearbeitet <span class="key approved"></span>genehmigt
+          <span class="key quote"></span>Billable-Quote
+        </span>
+      </div>
+      <div id="chart" class="chart"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Fakturiert je Kunde und Monat</h2>
+        <span id="custLegend" class="legend-inline cust"></span>
+      </div>
+      <div id="custChart" class="chart"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Wochen</h2>
+        <label class="muted"><input autocomplete="off" type="checkbox" id="onlyRoll" checked> nur Wochen mit Rollstunden, FZV oder FZA</label>
+      </div>
+      <div class="table-wrap"><table id="weeks"></table></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Rollstunden (genehmigt, lokal)</h2>
+      </div>
+      <div class="table-wrap"><table id="roll"></table></div>
+    </section>
+
+    <p class="muted rules">
+      Billable-Quote = (fakturiert + Reise auf Kundenprojekten an Soll-Tagen) / (Soll − Abwesenheit). Soll laut Arbeitskalender
+      (8 h je Werktag, Feiertage 0 h, Heiligabend/Silvester 4 h), abzüglich Teilzeit, nur bis heute.
+      Abwesenheit = Urlaub, Krank, FZA usw. (Teilzeit zählt nicht dazu).
+      FZV = fakturiert + Kundenreise über dem Soll eines Tages; FZA = Buchung mit Text „FZA“; Saldo je Kalenderjahr.
+      Rollstunden = an freien Tagen (Wochenende, Feiertag) fakturierte Stunden plus internationale Reise (Ort „Ausland“
+      bzw. „international“, „Flug“ oder „flight“ im Text) bis höchstens 8 h je Tag; Inlandsfahrten und nicht fakturierte Stunden zählen nicht.
+      Alles in Stunden; das Zeitkonto (lokal) führt Tage und wird mit 8 h je Tag umgerechnet – Tage nur als Zusatzangabe.
+    </p>
+  </main>
+  <script src="runtime.js"></script>
+  <script src="brands.js"></script>
+  <script src="auswertung.js"></script>
+  <script src="back.js"></script>
+</body>
+</html>

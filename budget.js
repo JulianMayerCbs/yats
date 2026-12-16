@@ -61,6 +61,7 @@ function table(rows, withCustomer) {
 // Kundenfilter (für Screenshare/Screenshot mit dem Kunden): Klick auf eine Kundenkachel zeigt nur diesen Kunden,
 // ohne Gesamtsumme und ohne andere Kundennamen. Der Filter steht in der Adresse (#Goldquak) und bleibt beim Neuladen.
 let data = null;
+const pageTitle = document.title;
 const selected = () => decodeURIComponent(location.hash.slice(1));
 const setFilter = name => { history.replaceState(null, '', name ? '#' + encodeURIComponent(name) : location.pathname); render(); };
 
@@ -78,7 +79,7 @@ function render() {
     sel ? '' : kpi('Noch abzuarbeiten (alle Kunden)', h(open) + ' h', days(open), 'hero'),
     ...all.map(tile),
   ].join('');
-  document.title = 'YATS – Pre-Booked' + (sel ? ' – ' + sel : '');
+  document.title = pageTitle + (sel ? ' – ' + sel : '');
   document.querySelector('.rules').hidden = !!sel; // Kundensicht: keine internen Regeln
   const ex = $('example');
   if (ex) ex.textContent = sel ? all[0].terms[0] : 'Kundenname';

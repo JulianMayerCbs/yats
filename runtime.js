@@ -636,9 +636,8 @@ module.exports = {
   },
   './init': (module, require) => {
 const { initialize, own, write } = require('./data');
-const today = require('./today');
 const { writeCsv } = require('./csv');
-const { addDays, mondayOf } = require('./analysis');
+const { addDays, sollOf } = require('./analysis');
 const store = require('./store');
 
 const projects = [
@@ -657,9 +656,61 @@ const projects = [
 ];
 const columns = ['Kunde', 'ProjektID', 'Projekt', 'Arbeitspaket', 'Rolle', 'Rollencode', 'Fakturierbar', 'NichtFakturierbar', 'Orte'];
 
+// Monatlicher Schwerpunkt, zweites Vorhaben, interne Zeit und zusätzliche Projektstunden.
+const phases = [
+  ['ERBSE', 'KLANG', 1.25, 0, 'Inventur der Glückspfennige', 'Klimperkataster anlegen'],
+  ['KLANG', 'BAD', 1, 0.25, 'Münzen nach Tonlage sortieren', 'Tiefenmesser in Talern eichen'],
+  ['BAD', 'SCHATZ', 0.5, 0.75, 'Probebaden im Kleingeld', 'Schatzkammer abnehmen'],
+  ['WOLLE', 'TEMPO', 1, 0, 'Fleckenkarte für Gewitterwolken', 'Schleichwege vermessen'],
+  ['WOLLE', 'BUNT', 0.5, 0.25, 'Schleudergang für Schäfchenwolken', 'Pastellregen mischen'],
+  ['BUNT', 'KNACK', 0.5, 0.5, 'Doppelregenbogen ausrollen', 'Keksfundament berechnen'],
+  ['TEMPO', 'HAUS', 0.75, 0.25, 'Eilpost auf Salatblättern', 'Windkanal für Schneckenhäuser'],
+  ['HAUS', 'BISS', 1.25, 0, 'Briefkasten im Erdgeschoss', 'Eiswaffel auf Knusperdauer prüfen'],
+  ['TEMPO', 'ERBSE', 0.25, 0.75, 'Expresslinie in Betrieb nehmen', 'Porto in Erbsen abrechnen'],
+  ['KNACK', 'BISS', 0.75, 0, 'Tragende Lebkuchenwände', 'Krümeltest auf Samt'],
+  ['BISS', 'KNACK', 0.5, 0.5, 'Spekulatius zur Abnahme vorlegen', 'Keksbrücke eröffnen'],
+  ['SCHATZ', 'BUNT', 0.5, 0.25, 'Talerstapel zum Jahresende zählen', 'Nordlichter bügeln'],
+];
+const vacations = [
+  ['01-02', '01-05'], ['04-07', '04-10'], ['05-15', '05-15'], ['08-03', '08-14'],
+  ['10-26', '10-30'], ['12-24', '12-31'],
+];
+
+function fillYear(add) {
+  let workday = 0;
+  for (let date = '2026-01-01'; date <= '2026-12-31'; date = addDays(date, 1)) {
+    // Die beiden handgeschriebenen Dezemberwochen enthalten bereits alle Buchungen.
+    if (date >= '2026-12-07' && date <= '2026-12-20') continue;
+    const hours = sollOf(date);
+    if (!hours) continue;
+    if (vacations.some(([start, end]) => date.slice(5) >= start && date.slice(5) <= end)) {
+      add(date, null, hours, 'Urlaub am Stillen Tümpel', '', false, 'Urlaub');
+      continue;
+    }
+    const month = Number(date.slice(5, 7));
+    const [main, second, admin, extra, task, support] = phases[month - 1];
+    const n = workday++;
+    const onsite = n % 5 === 1 || n % 7 === 3;
+    const travel = onsite ? [0.5, 1, 0.75][n % 3] : 0;
+    const internal = admin + [-0.25, 0, 0.25, 0][n % 4];
+    const additional = n % 2 ? extra * 2 : 0;
+    const followUp = [1.5, 2.25, 0, 3, 1][n % 5];
+    const stage = ['Entwurf', 'Praxistest', 'Feinschliff'][Math.min(2, Math.floor((Number(date.slice(8)) - 1) / 10))];
+    if (travel) add(date, main, travel, 'Anreise mit dem Seifenblasenexpress', '', true, 'Reise');
+    add(date, main, hours + additional - internal - travel - followUp,
+      `${task} · ${stage}`, `${main}-${100 + n}`, onsite);
+    if (followUp) add(date, second, followUp, support, `${second}-${500 + n}`);
+    if (internal) {
+      const training = n % 3 === 0;
+      add(date, training ? 'WITZ' : 'PAPIER', internal,
+        training ? 'Wortspiele für Fortgeschrittene' : 'Lose Enden alphabetisch sortieren');
+    }
+  }
+}
+
 function init() {
   if (!initialize()) return;
-  const monday = mondayOf(today());
+  const monday = '2026-12-14';
   const date = n => addDays(monday, n);
   function table(name, header, rows) {
     const records = own ? [] : rows.map(row => Object.fromEntries(header.map((key, i) => [key, row[i]])));
@@ -677,18 +728,19 @@ function init() {
 
   const targets = new Map(store.loadProjects().map(p => [p.roleCode, p]));
   const bookings = [];
-  function book(day, role, hours, text, internal = '', onsite = false, kind) {
+  function add(dateStr, role, hours, text, internal = '', onsite = false, kind) {
     const p = targets.get(role);
-    const dateStr = date(day);
     const id = String(bookings.length + 1).padStart(3, '0');
-    const local = day > 0;
+    const local = dateStr > monday && dateStr <= date(4);
     bookings.push({
-      id: `beispiel-${id}`, date: dateStr, target: p.key, hours, descInvoice: text, descInternal: internal,
-      location: p.locations[Number(onsite)], kind: kind || (p.billable ? 'fakturiert' : 'nicht fakturiert'),
-      status: local ? 'lokal' : 'gebucht', ledgerStatus: local ? '' : day < -2 ? 'fest' : 'frei',
+      id: `beispiel-${id}`, date: dateStr, target: p?.key || '', hours, descInvoice: text, descInternal: internal,
+      project: kind === 'Urlaub' ? 'Urlaub' : '',
+      location: p?.locations[Number(onsite)] || '', kind: kind || (p.billable ? 'fakturiert' : 'nicht fakturiert'),
+      status: local ? 'lokal' : 'gebucht', ledgerStatus: local ? '' : dateStr < date(-2) || !p ? 'fest' : 'frei',
       ledgerNo: local ? '' : `BUCH-${id}`, created: local ? `${dateStr}T08:00:00.000Z` : '',
     });
   }
+  const book = (day, ...args) => add(date(day), ...args);
   book(-7, 'KLANG', 5, 'Klimperproben für den Westflügel', 'FORECAST');
   book(-7, 'WOLLE', 3, 'Donner im Schonprogramm');
   book(-6, 'TEMPO', 4, 'Stau auf dem Salatblatt untersuchen', 'SPUR-21', true);
@@ -716,6 +768,7 @@ function init() {
   book(4, 'BUNT', 3, 'Farben zum Trocknen aufhängen');
   book(4, 'TEMPO', 2, 'Blitzer für Schrittgeschwindigkeit justieren');
   book(4, 'PAPIER', 1, 'Schallmessung im Südflügel', 'Goldquak');
+  fillYear(add);
   store.save(bookings);
 }
 

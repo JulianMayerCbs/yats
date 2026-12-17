@@ -152,26 +152,42 @@ async function fetchEntries() {
   state.holidays = r.holidays || {};
   state.calendar = r.calendar || {};
   state.rollApproved = r.rollApproved || {};
+  state.externalSync = r.externalSync === true;
   lastLocal = localJson(); // Stand von außen (Sync) ist die neue Grundlage
 }
 
 async function load() {
   const [projects] = await Promise.all([Yats.call('projects'), fetchEntries()]);
+  const sync = $('ledgerSync');
+  sync.disabled = Yats.external && !state.externalSync;
+  if (Yats.external) {
+    sync.textContent = sync.disabled ? 'Externe CSV' : '⟳ Abgleichen';
+    sync.title = sync.disabled ? 'Nur CSV-Bearbeitung. Kein vollständiger Sync-Adapter.'
+      : 'Zeitkonto abgleichen und Vorschau prüfen. Erst nach Bestätigung übertragen.';
+  }
   state.projects = projects;
   state.byKey = new Map(projects.map(p => [p.key, p]));
   if (state.target && !state.byKey.has(state.target)) state.target = null;
   render();
 }
 
-let saveTimer, savePending = false; // solange gespeichert wird, nicht von außen neu laden (sonst geht die Änderung verloren)
+let saveTimer, savePending = false, saveFailed = false, syncing = false;
 function save(fromUndo = false) {
   if (!fromUndo) rememberLocal();
   clearTimeout(saveTimer);
   savePending = true;
   saveTimer = setTimeout(async () => {
     try {
-      await Yats.call('save', state.entries.filter(editable));
+      const result = await Yats.call('save', state.entries.filter(editable));
+      saveFailed = false;
+      if (result.travel) {
+        const travel = new Map(result.travel);
+        for (const e of state.entries) if (travel.has(e.id)) Object.assign(e, travel.get(e.id));
+        renderGrid();
+        renderBar();
+      }
     } catch (err) {
+      saveFailed = true;
       toast('Änderung fehlgeschlagen: ' + err.message);
     } finally { savePending = false; }
   }, Yats.demo ? 0 : 250);
@@ -240,9 +256,9 @@ function render() {
 }
 
 function weekDates() { return DAYS.map((_, i) => addDays(state.weekStart, i)); }
-function weekEntries() {
-  const dates = new Set(weekDates().map(iso));
-  return state.entries.filter(e => dates.has(e.date));
+function weekEntries(dates = weekDates()) {
+  const keys = new Set(dates.map(iso));
+  return state.entries.filter(e => keys.has(e.date));
 }
 
 function renderBar() {
@@ -377,21 +393,25 @@ function renderGrid() {
   const show = store('showPrev') !== false;
   const pdates = dates.map(d => addDays(d, -7));
   [...dates, ...(show ? pdates : [])].forEach(d => compact(iso(d)));
-  const list = weekEntries();
-  const pset = new Set(pdates.map(iso));
-  const plist = show ? state.entries.filter(e => pset.has(e.date)) : [];
-  state.hours = Math.max(MIN_HOURS, Math.ceil([...list, ...plist].reduce((m, e) => Math.max(m, e.start + e.hours), 0)));
+  const list = weekEntries(dates);
+  const plist = weekEntries(pdates);
+  const visible = show ? [...list, ...plist] : list;
+  state.hours = Math.max(MIN_HOURS, Math.ceil(visible.reduce((m, e) => Math.max(m, e.start + e.hours), 0)));
 
-  $('dayHeads').innerHTML = `<div class="kw">KW ${isoWeek(dates[0])}${weekUtilHtml(dates, list)}</div>` + headsHtml(dates, list);
+  // Einklappen ändert Raster und Suche, nicht den Zeitraum der Balance.
+  const current = weekStats(dates, list);
+  const previous = weekStats(pdates, plist);
+  renderFzaBalance([...previous, ...current]);
+  $('dayHeads').innerHTML = `<div class="kw">KW ${isoWeek(dates[0])}${weekUtilHtml(current)}</div>` + headsHtml(current);
   $('grid').innerHTML = gridHtml(dates, list, state.hours);
 
   $('prevHeads').className = 'grid heads prevheads' + (show ? '' : ' off');
-  $('prevHeads').innerHTML = `<div class="kw toggle" title="Vorwoche ein-/ausblenden">${show ? '▾' : '▸'} KW ${isoWeek(pdates[0])}${show ? weekUtilHtml(pdates, plist) : ''}</div>`
-    + (show ? headsHtml(pdates, plist) : '<div class="day toggle muted" style="grid-column: 2 / -1">Vorwoche einblenden</div>');
+  $('prevHeads').innerHTML = `<div class="kw toggle" title="Vorwoche ein-/ausblenden">${show ? '▾' : '▸'} KW ${isoWeek(pdates[0])}${show ? weekUtilHtml(previous) : ''}</div>`
+    + (show ? headsHtml(previous) : '<div class="day toggle muted" style="grid-column: 2 / -1">Vorwoche einblenden</div>');
   $('gridPrev').innerHTML = show ? gridHtml(pdates, plist, state.hours) : '';
 
   const words = findWords();
-  const hits = words.length ? [...list, ...plist].filter(e => findHit(e, words)) : [];
+  const hits = words.length ? visible.filter(e => findHit(e, words)) : [];
   $('findCount').textContent = words.length ? `${hits.length} Treffer · ${fmtH(hits.reduce((s, e) => s + e.hours, 0))} h` : '';
   $('find').classList.toggle('nohit', words.length > 0 && !hits.length);
 }
@@ -412,19 +432,20 @@ function findCls(e) {
 
 // Kennzahlen eines Tages wie in der Auswertung (lib/analysis.js):
 //   Billable-Quote (fakturiert + Reise) / (Soll − Abwesenheit), Soll 8 h je Werktag (Feiertage 0 bzw. 4 h) minus Teilzeit;
-//   FZV = fakturiert + Reise über dem Soll, FZA = Buchung „FZA“ (zählt wie Abwesenheit);
+//   FZA-Balance: fakturiert + Kundenreise über dem Soll abzüglich genommenem Freizeitausgleich;
 //   Rollstunden an freien Tagen (Soll 0): fakturiert + internationale Reise (höchstens 8 h). Künftige Tage: Quote „–“.
 const UTIL_GOOD = 0.8; // ab dieser Quote grün
 const TRAVEL_CAP = 8;
-// Vorausbuchung: FORECAST im internen oder Rechnungstext (wie lib/forecast.js) – zählt nicht in FZV und Rollstunden
+// Vorausbuchung: FORECAST im internen oder Rechnungstext (wie lib/forecast.js) – zählt nicht für FZA und Rollstunden
 const isForecast = e => /\bFORECAST\b/.test(e.descInternal || '') || /\bFORECAST\b/.test(e.descInvoice || '');
-const isFza = (e, kind) => kind === 'nicht fakturiert' && /^\s*FZA\b/i.test(e.descInvoice || '');
+const hasFzaText = e => /^\s*FZA\b/i.test(e.descInvoice || '');
 const isCustomerTravel = e => {
+  if (e.customerTravel != null) return e.customerTravel;
   const id = String(e.target || '').split('|')[0];
   return id ? !id.startsWith('BÜRO-') : !/^Kicherbüro\b/i.test(e.customer || '');
 };
-const isIntlTravel = e => /^Ausland$/i.test(e.location || '')
-  || /\b(international|Flug|flight)\b/i.test(`${e.descInvoice || ''} ${e.descInternal || ''}`);
+const isIntlTravel = e => e.intlTravel ?? (/^Ausland$/i.test(e.location || '')
+  || /\b(international|Flug|flight)\b/i.test(`${e.descInvoice || ''} ${e.descInternal || ''}`));
 function sollOfDate(date) {
   const cal = (state.calendar || {})[date]; // Soll laut Arbeitskalender (beim Sync abgeglichen)
   if (cal) return { soll: cal.soll, holiday: cal.holiday || '' };
@@ -436,7 +457,7 @@ function utilOf(date, day) {
   const s = sollOfDate(date);
   let soll = s.soll;
   const u = { date, holiday: s.holiday, future: date > iso(new Date()), free: !soll, soll: 0, billed: 0, absence: 0, base: 0,
-    fzv: 0, fza: 0, roll: 0, approved: (state.rollApproved || {})[date] || 0 };
+    fzaBalance: 0, roll: 0, approved: (state.rollApproved || {})[date] || 0 };
   let teilzeit = 0, intl = 0, forecast = 0;
   for (const e of day) {
     const kind = ['fakturiert', 'nicht fakturiert', undefined, ''].includes(e.kind) ? (e.billable ? 'fakturiert' : 'nicht fakturiert') : e.kind;
@@ -445,7 +466,7 @@ function utilOf(date, day) {
       else if (kind === 'Reise' && isIntlTravel(e)) intl += e.hours;
       continue;
     }
-    if (isFza(e, kind)) { u.fza += e.hours; u.absence += e.hours; }
+    if (kind === 'nicht fakturiert' && hasFzaText(e)) { u.fzaBalance -= e.hours; u.absence += e.hours; }
     else if (kind === 'fakturiert' || (kind === 'Reise' && isCustomerTravel(e))) { u.billed += e.hours; if (kind === 'fakturiert' && isForecast(e)) forecast += e.hours; }
     else if (kind === 'Teilzeit') teilzeit += e.hours;
     else if (kind !== 'nicht fakturiert' && kind !== 'Reise') u.absence += e.hours; // interne Reise: wie nicht fakturiert
@@ -455,47 +476,53 @@ function utilOf(date, day) {
   u.soll = soll = Math.max(0, soll - teilzeit);
   u.absence = Math.min(u.absence, soll);
   u.base = soll - u.absence;
-  if (soll) u.fzv = Math.max(0, u.billed - forecast - u.base);
+  if (soll) u.fzaBalance += Math.max(0, u.billed - forecast - u.base);
   return u;
 }
 const pct = (num, den) => `${Math.round(num / den * 100)} %`;
 const utilCls = (num, den) => (num / den >= UTIL_GOOD ? 'good' : '');
-const signed = (n, sign) => `${n < 0 ? '−' : sign}${fmtH(Math.abs(n))}`;
 
-// Jahreswerte bis heute: FZV-Saldo und Rollstunden (gearbeitet / genehmigt)
-function yearStats(year) {
-  const today = iso(new Date());
-  const byDate = new Map();
-  for (const e of state.entries) if (e.date.startsWith(year) && e.date <= today) {
-    if (!byDate.has(e.date)) byDate.set(e.date, []);
-    byDate.get(e.date).push(e);
-  }
-  const y = { fzv: 0, fza: 0, roll: 0, approved: 0 };
-  for (const [date, day] of byDate) { const u = utilOf(date, day); y.fzv += u.fzv; y.fza += u.fza; y.roll += u.roll; }
-  for (const [date, days] of Object.entries(state.rollApproved || {})) if (date.startsWith(year) && date <= today) y.approved += days;
-  return y;
+function weekStats(dates, list) {
+  return dates.map(d => {
+    const date = iso(d);
+    const day = list.filter(e => e.date === date);
+    return { d, day, util: utilOf(date, day) };
+  });
 }
 
-function weekUtilHtml(dates, list) {
-  let billed = 0, base = 0, fzv = 0, fza = 0, roll = 0;
-  for (const d of dates) {
-    const u = utilOf(iso(d), list.filter(e => e.date === iso(d)));
+function renderFzaBalance(days) {
+  const start = days[0].d, end = days.at(-1).d;
+  const startYear = start.getFullYear() === end.getFullYear() ? '' : start.getFullYear();
+  const total = days.reduce((sum, { util }) => sum + util.fzaBalance, 0);
+  const hours = Math.round(total * 100) / 100;
+  const period = $('fzaPeriod');
+  const range = `${dm(start)}${startYear} – ${dm(end)}${end.getFullYear()}`;
+  const value = $('fzaValue');
+  const text = `${hours > 0 ? '+' : hours < 0 ? '−' : ''}${fmtH(Math.abs(hours))} h`;
+  if (period.textContent !== range) period.textContent = range;
+  if (value.textContent !== text) {
+    value.textContent = text;
+    value.className = hours > 0 ? 'positive' : hours < 0 ? 'negative' : '';
+  }
+}
+
+function weekUtilHtml(days) {
+  let billed = 0, base = 0, roll = 0;
+  for (const { util: u } of days) {
     if (!u.future) { billed += u.billed; base += u.base; }
-    fzv += u.fzv; fza += u.fza; roll += u.roll;
+    roll += u.roll;
   }
   const tip = [base ? `Billable-Quote bis heute: ${fmtH(billed)} h von ${fmtH(base)} h` : '',
-    `FZV ${fmtH(fzv)} h · FZA ${fmtH(fza)} h · Rollstunden ${fmtH(roll)} h`].filter(Boolean).join('&#10;');
+    `Rollstunden ${fmtH(roll)} h`].filter(Boolean).join('&#10;');
   return base ? ` <span class="util ${utilCls(billed, base)}" title="${tip}">${pct(billed, base)}</span>` : ` <span class="util muted" title="${tip}">&nbsp;</span>`;
 }
 
-function headsHtml(dates, list) {
+function headsHtml(days) {
   const today = iso(new Date());
-  return dates.map((d, i) => {
-    const date = iso(d);
-    const day = list.filter(e => e.date === date);
+  return days.map(({ d, day, util: u }, i) => {
+    const date = u.date;
     const sum = day.reduce((s, e) => s + e.hours, 0);
     const open = day.filter(e => e.status !== 'gebucht').reduce((s, e) => s + e.hours, 0);
-    const u = utilOf(date, day);
     // Soll des Tages laut Arbeitskalender (z. B. Heiligabend/Silvester 4 h); abweichend von 8 h als „x / Soll h“
     const target = sollOfDate(date).soll;
     const hCls = !target ? '' : sum > target ? 'over' : (sum === target ? 'ok' : '');
@@ -511,8 +538,6 @@ function headsHtml(dates, list) {
       parts.push(u.future ? '<span class="util muted" title="Billable-Quote zählt ab dem Tag selbst">–</span>'
         : `<span class="util ${utilCls(u.billed, u.base)}" title="Billable-Quote: ${fmtH(u.billed)} h fakturiert/Reise von ${fmtH(u.base)} h (Soll − Abwesenheit)">${pct(u.billed, u.base)}</span>`);
     }
-    if (u.fzv) parts.push(`<span class="fzv" title="Freizeitverlust: fakturiert/Reise über ${fmtH(u.base)} h Soll">FZV +${fmtH(u.fzv)}</span>`);
-    if (u.fza) parts.push(`<span class="fza" title="Freizeitausgleich (Buchung „FZA“)">FZA −${fmtH(u.fza)}</span>`);
     return `<div class="day${date === today ? ' today' : ''}${u.free ? ' free' : ''}"><span class="dt">${DAYS[i]} ${dm(d)}</span>
       <span class="kpi">${parts.join('<i>·</i>')}</span></div>`;
   }).join('');
@@ -671,14 +696,19 @@ function renderDetail() {
     });
   }
   if (local) {
+    const updateText = patch => {
+      const fza = hasFzaText(e), forecast = isForecast(e);
+      upd(patch, false);
+      if (fza !== hasFzaText(e) || forecast !== isForecast(e)) renderGrid();
+    };
     $('dLoc').onchange = ev => upd({ location: ev.target.value }, false);
-    $('dBill').onchange = ev => upd({ billable: ev.target.checked }, false);
+    $('dBill').onchange = ev => upd({ billable: ev.target.checked });
     $('dInv').oninput = ev => {
       ev.target.classList.toggle('missing', !ev.target.value.trim());
-      upd({ descInvoice: ev.target.value }, false);
+      updateText({ descInvoice: ev.target.value });
     };
     $('dInv').onchange = () => renderGrid();
-    $('dInt').oninput = ev => upd({ descInternal: ev.target.value }, false);
+    $('dInt').oninput = ev => updateText({ descInternal: ev.target.value });
     $('dDel').onclick = () => removeSelected();
   }
   if (textEdit) {
@@ -1172,6 +1202,7 @@ $('next').onclick = () => goWeek(1);
 $('today').onclick = () => goWeek(0);
 
 document.addEventListener('keydown', ev => {
+  if (syncing) return;
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   if (ev.altKey && ev.key === 'ArrowLeft') { goWeek(-1); ev.preventDefault(); }
   else if (ev.altKey && ev.key === 'ArrowRight') { goWeek(1); ev.preventDefault(); }
@@ -1193,7 +1224,7 @@ document.addEventListener('keydown', ev => {
 
 // Wenn die Tabelle von außen geändert wurde (Konto-Import): beim Zurückkehren ins Fenster neu laden
 window.addEventListener('focus', async () => {
-  if (drag || savePending || document.activeElement.tagName === 'INPUT') return;
+  if (drag || syncing || savePending || document.activeElement.tagName === 'INPUT') return;
   const before = state.updated;
   await fetchEntries().catch(() => null);
   if (state.updated !== before) {
@@ -1232,19 +1263,27 @@ function ledgerSyncText(s) {
 }
 $('ledgerSync').onclick = async () => {
   const btn = $('ledgerSync');
-  if (btn.disabled) return;
+  const external = Yats.external;
+  if (btn.disabled || (external && !state.externalSync)) return;
+  syncing = true;
+  if (external) document.body.inert = true;
   btn.disabled = true;
   const label = btn.textContent;
   const step = t => { btn.textContent = t; };
   const refresh = async () => { await fetchEntries(); if (!state.entries.some(e => e.id === state.selected)) state.selected = null; render(); };
   try {
     while (savePending) await new Promise(r => setTimeout(r, 100)); // letzte Änderung erst speichern
-    step('Demo: lesen …');
-    const synced = await Yats.call('sync');
+    if (external && saveFailed) {
+      await ledgerDialog('Abgleich nicht gestartet', '<p>Die letzte Änderung wurde nicht gespeichert. Bitte zuerst die Eingaben sichern.</p>');
+      return;
+    }
+    step(external ? 'Abgleichen …' : 'Demo: lesen …');
+    const result = await Yats.call('sync');
+    const synced = external ? result.sync : result;
     await refresh();
     const head = `<p>${esc(ledgerSyncText(synced))}</p>`;
-    step('Demo: prüfen …');
-    const dry = await Yats.call('transfer', { submit: false });
+    step(external ? 'Prüfen …' : 'Demo: prüfen …');
+    const dry = external ? result.preview : await Yats.call('transfer', { submit: false });
     if (dry.nothing) { toast(ledgerSyncText(synced) + ' Nichts zu übertragen.'); return; }
     const list = `<ul class="ledger-list">${dry.results.map(ledgerLine).join('')}</ul>`;
     if (dry.problems) {
@@ -1252,23 +1291,31 @@ $('ledgerSync').onclick = async () => {
       return;
     }
     const hours = dry.results.filter(r => !r.delete && !r.update).reduce((a, r) => a + r.hours, 0);
-    if (!await ledgerDialog('Lokal übertragen? (Simulation)', head + `<p>${dry.results.length} Zeile(n)${hours ? ', neu ' + ledgerH(hours) : ''}:</p>` + list, true, 'Übertragen')) return;
-    step('Demo: senden …');
-    const sent = await Yats.call('transfer', { submit: true, revision: dry.revision });
+    const submit = await ledgerDialog(external ? 'Ins Zeitkonto übertragen?' : 'Lokal übertragen? (Simulation)',
+      head + `<p>${dry.results.length} Zeile(n)${hours ? ', neu ' + ledgerH(hours) : ''}:</p>` + list, true, 'Übertragen');
+    if (!submit) {
+      if (external) await Yats.call('transfer', { submit: false, previewId: result.previewId });
+      return;
+    }
+    step(external ? 'Übertragen …' : 'Demo: senden …');
+    const sent = await Yats.call('transfer', external ? { submit: true, previewId: result.previewId } : { submit: true, revision: dry.revision });
     if (sent.submitted) undoStack.length = 0;
     await refresh();
     const bad = (sent.results || []).filter(r => r.ok === false || (r.problems && r.problems.length));
     const resync = sent.resync ? sent.resync.results.reduce((a, r) => a + (r.openLocal || 0) + (r.toDelete || 0) + (r.toUpdate || 0), 0) : null;
-    await ledgerDialog(sent.submitted && !bad.length ? 'Lokal übertragen (Simulation)' : 'Übertragung mit Fehlern',
+    const success = external ? 'Ins Zeitkonto übertragen' : 'Lokal übertragen (Simulation)';
+    await ledgerDialog(sent.submitted && !bad.length ? success : 'Übertragung mit Fehlern',
       (sent.submitted ? '' : `<p class="ledger-bad">${esc(sent.reason || 'Nicht abgeschickt')}</p>`) +
       `<ul class="ledger-list">${(sent.results || []).map(ledgerLine).join('')}</ul>` +
       (resync ? `<p class="ledger-bad">Nach dem Nachsync sind noch ${resync} Buchung(en) offen.</p>` : ''));
   } catch (err) {
-    await ledgerDialog('Demo-Sync fehlgeschlagen', `<p>${esc(err.message)}</p>`);
+    await ledgerDialog(external ? 'Abgleich fehlgeschlagen' : 'Demo-Sync fehlgeschlagen', `<p>${esc(err.message)}</p>`);
     await refresh().catch(() => null);
   } finally {
+    syncing = false;
+    if (external) document.body.inert = false;
     btn.textContent = label;
-    btn.disabled = false;
+    btn.disabled = external && !state.externalSync;
   }
 };
 
@@ -1281,7 +1328,7 @@ $('powerOff').onclick = async () => {
   while (savePending) await new Promise(r => setTimeout(r, 100)); // letzte Änderung erst speichern
   const open = state.entries.filter(e => ['lokal', 'ändern', 'löschen'].includes(e.status));
   const hours = open.filter(e => e.status === 'lokal').reduce((a, e) => a + Number(e.hours || 0), 0);
-  const note = open.length
+  const note = Yats.external ? '<p>Die Buchungen bleiben im externen CSV-Ordner. Es wird nichts übertragen.</p>' : open.length
     ? `<p class="ledger-bad">Noch nicht im Zeitkonto: ${open.length} Buchung(en)${hours ? ', ' + ledgerH(hours) + ' neu' : ''}. Sie bleiben lokal gespeichert und können beim nächsten Mal übertragen werden.</p>`
     : '<p>Alles ist im Zeitkonto.</p>';
   if (!await ledgerDialog('YATS beenden?', note + '<p>Der lokale Server wird beendet. Danach kannst du das Fenster schließen.</p>', true, 'Beenden')) return;

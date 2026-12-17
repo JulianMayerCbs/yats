@@ -35,7 +35,7 @@ const FIELDS = [
   { key: 'project', label: 'Projekt', get: e => e.project || '(ohne Projekt)' },
   { key: 'assignment', label: 'Arbeitspaket', get: e => e.assignment || '(ohne)' },
   { key: 'role', label: 'Rolle', get: e => e.role || '(ohne)' },
-  { key: 'kind', label: 'Stundenart', get: e => e.kind === 'Reise' && (e.projectId ? e.projectId.startsWith('BÜRO-') : /^Kicherbüro\b/i.test(e.customer || ''))
+  { key: 'kind', label: 'Stundenart', get: e => e.kind === 'Reise' && !(e.customerTravel ?? (e.projectId ? !e.projectId.startsWith('BÜRO-') : !/^Kicherbüro\b/i.test(e.customer || '')))
     ? 'Reise intern' : KIND_LABEL[e.kind] || e.kind || '(leer)' },
   { key: 'billable', label: 'Fakturierbar', get: e => e.billable ? 'ja' : 'nein', order: ['ja', 'nein'] },
   { key: 'location', label: 'Ort', get: e => e.location || '(ohne)' },

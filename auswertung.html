@@ -7,8 +7,8 @@
   <link rel="icon" href="data:,">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>yats - YetAnotherTimesheet App – Utilization</title>
-  <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="auswertung.css">
+  <link rel="stylesheet" href="style.css?v=caa059cbf49c">
+  <link rel="stylesheet" href="auswertung.css?v=30d81e356ecb">
 </head>
 <body class="an" spellcheck="false">
   <div class="demo-note"><b>yats - YetAnotherTimesheet App</b> Deine Eingaben werden weder gespeichert noch gesendet. Zum Zurücksetzen die Zeiterfassung neu laden.</div>
@@ -45,7 +45,7 @@
     <section class="panel">
       <div class="panel-head">
         <h2>Wochen</h2>
-        <label class="muted"><input autocomplete="off" type="checkbox" id="onlyRoll" checked> nur Wochen mit Rollstunden, FZV oder FZA</label>
+        <label class="muted"><input autocomplete="off" type="checkbox" id="onlyRoll" checked> nur Wochen mit Rollstunden oder Buchungen an freien Tagen</label>
       </div>
       <div class="table-wrap"><table id="weeks"></table></div>
     </section>
@@ -60,16 +60,15 @@
     <p class="muted rules">
       Billable-Quote = (fakturiert + Reise auf Kundenprojekten an Soll-Tagen) / (Soll − Abwesenheit). Soll laut Arbeitskalender
       (8 h je Werktag, Feiertage 0 h, Heiligabend/Silvester 4 h), abzüglich Teilzeit, nur bis heute.
-      Abwesenheit = Urlaub, Krank, FZA usw. (Teilzeit zählt nicht dazu).
-      FZV = fakturiert + Kundenreise über dem Soll eines Tages; FZA = Buchung mit Text „FZA“; Saldo je Kalenderjahr.
-      Rollstunden = an freien Tagen (Wochenende, Feiertag) fakturierte Stunden plus internationale Reise (Ort „Ausland“
+      Abwesenheit umfasst z. B. Urlaub und Krankheit, nicht aber Teilzeit.
+      Rollstunden = an freien Tagen (Wochenende, Feiertag) fakturierte Stunden plus internationale Reise (standardmäßig Ort „Ausland“
       bzw. „international“, „Flug“ oder „flight“ im Text) bis höchstens 8 h je Tag; Inlandsfahrten und nicht fakturierte Stunden zählen nicht.
       Alles in Stunden; das Zeitkonto (lokal) führt Tage und wird mit 8 h je Tag umgerechnet – Tage nur als Zusatzangabe.
     </p>
   </main>
-  <script src="runtime.js?v=70b7172da014"></script>
-  <script src="brands.js"></script>
-  <script src="auswertung.js"></script>
-  <script src="back.js"></script>
+  <script src="runtime.js?v=ad6041609c77"></script>
+  <script src="brands.js?v=67731da73882"></script>
+  <script src="auswertung.js?v=c39e6b0932f2"></script>
+  <script src="back.js?v=e16611b7a9fa"></script>
 </body>
 </html>

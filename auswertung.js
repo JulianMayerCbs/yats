@@ -30,7 +30,7 @@ function render() {
 }
 
 function totals() {
-  const keys = ['soll', 'billable', 'travel', 'unbilled', 'absence', 'fzv', 'fza', 'offBillable', 'offTravelIntl', 'rollHours', 'approved'];
+  const keys = ['soll', 'billable', 'travel', 'unbilled', 'absence', 'offBillable', 'offTravelIntl', 'rollHours', 'approved'];
   const ys = year === null ? Object.values(data.years) : [data.years[year]].filter(Boolean);
   const s = Object.fromEntries(keys.map(k => [k, ys.reduce((t, y) => t + y[k], 0)]));
   s.ratio = s.soll - s.absence > 0 ? (s.billable + s.travel) / (s.soll - s.absence) : 0;
@@ -49,8 +49,6 @@ function renderKpis() {
   const days = hrs => `= ${d(hrs / 8)} Tage`;
   $('kpis').innerHTML = [
     kpi('Billable-Quote ' + (year ?? 'gesamt'), pct(s.ratio), `${h(s.billable + s.travel)} h fakturiert + Reise von ${h(s.soll - s.absence)} h (Soll ohne Teilzeit und Abwesenheit)`, 'hero'),
-    kpi('FZV-Saldo ' + (year ?? 'gesamt'), `${s.fzv - s.fza < 0 ? '−' : ''}${h(Math.abs(s.fzv - s.fza))} h`,
-      `${h(s.fzv)} h FZV (Billable über Soll) − ${h(s.fza)} h FZA genommen`, 'hero'),
     kpi('Rollstunden gearbeitet', h(worked) + ' h', `${days(worked)} · ${h(s.offBillable)} h fakturiert`
       + (s.offTravelIntl ? ` + ${h(Math.min(s.offTravelIntl, s.rollHours - s.offBillable))} h Reise` : '') + ' an freien Tagen'),
     kpi('Rollstunden genehmigt', h(approved) + ' h', `${days(approved)} · `
@@ -101,7 +99,8 @@ const label = k => MONTHS[+k.slice(5) - 1] + ' ' + k.slice(0, 4);
 // gestapelt in den Kundenfarben (brands.js)
 function renderCustomers() {
   const until = data.until.slice(0, 7);
-  const billed = e => (e.invoiced || 0) + (e.travel && (e.projectId ? !e.projectId.startsWith('BÜRO-') : !/^Kicherbüro\b/i.test(e.customer || '')) ? e.travel : 0);
+  const customerTravel = e => e.customerTravel ?? (e.projectId ? !e.projectId.startsWith('BÜRO-') : !/^Kicherbüro\b/i.test(e.customer || ''));
+  const billed = e => (e.invoiced || 0) + (e.travel && customerTravel(e) ? e.travel : 0);
   const per = new Map(), tot = new Map();
   for (const e of entries) {
     const m = e.date.slice(0, 7), v = billed(e);
@@ -145,19 +144,19 @@ function cell(v, fmt = h, cls = '') { return `<td class="${v ? cls : 'zero'}">${
 function renderWeeks() {
   const only = $('onlyRoll').checked;
   const ws = data.weeks.filter(w => (year === null || w.year === year) && !w.future)
-    .filter(w => !only || w.rollHours || w.rollApprovedDays || w.offTravel || w.offOther || w.fzv || w.fza);
-  const head = `<tr><th>KW</th><th>Woche</th><th>Soll</th><th>fakt.</th><th>Reise</th><th>nicht fakt.</th><th>Abw.</th><th>Quote</th><th>FZV</th><th>FZA</th>
+    .filter(w => !only || w.rollHours || w.rollApprovedDays || w.offTravel || w.offOther);
+  const head = `<tr><th>KW</th><th>Woche</th><th>Soll</th><th>fakt.</th><th>Reise</th><th>nicht fakt.</th><th>Abw.</th><th>Quote</th>
     <th>frei fakt.</th><th>frei Reise</th><th>Rollstunden</th><th>genehmigt</th><th></th></tr>`;
   const rows = ws.slice().reverse().map(w => {
     const badge = !(w.rollHours || w.rollApprovedDays) ? ''
       : `<span class="badge ${w.rollCheck.replace(' ', '')}">${w.rollCheck}</span>`;
     const travelNote = w.offTravel ? `${h(w.offTravel)}${w.offTravelIntl ? ' (intl. ' + h(w.offTravelIntl) + ')' : ' (Inland)'}` : '';
     return `<tr><td>${w.year}/${String(w.week).padStart(2, '0')}</td><td class="l">${dm(w.monday)}–${dm(w.days[6].date)}</td>
-      ${cell(w.soll)}${cell(w.billable)}${cell(w.travel)}${cell(w.unbilled)}${cell(w.absence)}<td>${w.soll ? pct(w.ratio) : '–'}</td>${cell(w.fzv, h, 'pos')}${cell(w.fza, h, 'neg')}
+      ${cell(w.soll)}${cell(w.billable)}${cell(w.travel)}${cell(w.unbilled)}${cell(w.absence)}<td>${w.soll ? pct(w.ratio) : '–'}</td>
       ${cell(w.offBillable)}<td class="${w.offTravel ? '' : 'zero'}">${travelNote || '–'}</td>${cell(w.rollHours)}
       ${cell(w.rollApprovedDays * 8)}<td>${badge}</td></tr>`;
   });
-  $('weeks').innerHTML = `<thead>${head}</thead><tbody>${rows.join('') || '<tr><td colspan="15" class="muted">Keine Wochen.</td></tr>'}</tbody>`;
+  $('weeks').innerHTML = `<thead>${head}</thead><tbody>${rows.join('') || '<tr><td colspan="13" class="muted">Keine Wochen.</td></tr>'}</tbody>`;
 }
 
 function renderRoll() {

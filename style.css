@@ -78,6 +78,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 
 /* Bedienung (Legende) */
 .help { font-size: 12px; gap: 0; }
+.help p { margin: 3px 4px; line-height: 1.4; }
 .help h4 { font-size: 11.5px; margin: 8px 4px 3px; color: var(--muted); font-weight: 600; }
 .help dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; margin: 0 4px; }
 .help dt { font-weight: 600; white-space: nowrap; }
@@ -107,6 +108,15 @@ body.resizing { cursor: col-resize; user-select: none; }
 
 /* --- Kalender --- */
 .cal { padding: 10px 16px 6px; overflow: auto; min-height: 0; }
+#fzaBalance {
+  flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 2px 14px;
+  padding: 6px 16px; border-top: 1px solid var(--border); background: var(--panel);
+  font-size: 13px; font-variant-numeric: tabular-nums;
+}
+#fzaBalance span { white-space: nowrap; }
+#fzaValue { margin-left: 4px; font-size: 14px; }
+#fzaValue.positive { color: #3b6d11; }
+#fzaValue.negative { color: var(--danger); }
 .grid { display: grid; grid-template-columns: 34px repeat(7, minmax(90px, 1fr)); }
 .heads { position: sticky; top: 0; background: var(--bg); z-index: 3; padding-bottom: 4px; }
 .heads .day { text-align: center; font-size: 13px; padding: 4px 0; border-radius: 6px; }
@@ -177,15 +187,14 @@ body.resizing { cursor: col-resize; user-select: none; }
 .util.good { color: #3b6d11; }
 .util.muted { font-weight: 400; }
 .heads .kw .util { display: block; font-size: 12px; margin-top: 2px; }
-/* Tageskachel: Datum, Trennstrich, eine Kennzahlenzeile (Stunden · Quote · FZV/FZA bzw. Rollstunden) */
+/* Tageskachel: Datum, Trennstrich, eine Kennzahlenzeile (Stunden · Quote bzw. Rollstunden) */
 .heads .day .dt { display: block; font-weight: 600; line-height: 1.2; }
 .heads .day .kpi { display: block; margin: 2px 6px 0; padding-top: 2px; border-top: 1px solid var(--border-strong);
   font-size: 11.5px; line-height: 1.25; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .heads .day .kpi i { font-style: normal; margin: 0 3px; opacity: .6; }
 .heads .day .kpi .h.ok { color: #3b6d11; }
 .heads .day .kpi .h.over { color: var(--warn); }
-.heads .day .kpi .fzv, .heads .day .kpi .roll { color: #3b6d11; font-weight: 600; }
-.heads .day .kpi .fza { color: var(--warn); font-weight: 600; }
+.heads .day .kpi .roll { color: #3b6d11; font-weight: 600; }
 /* --- Details des gewählten Blocks (linke Spalte) --- */
 .detail { font-size: 13px; }
 .detail .hint { color: var(--muted); margin: 2px 2px 4px; }
@@ -223,7 +232,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 @keyframes pane-flash { from { background: color-mix(in srgb, var(--accent) 18%, transparent); } }
 
 .toast {
-  position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--text);
+  position: fixed; bottom: 56px; left: 50%; transform: translateX(-50%); background: var(--text);
   color: var(--bg); padding: 6px 14px; border-radius: 6px; opacity: 0; transition: opacity .2s;
   pointer-events: none; font-size: 13px;
 }

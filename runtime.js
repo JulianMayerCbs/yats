@@ -7,6 +7,7 @@ let version = Date.now();
 
 module.exports = {
   own: false,
+  readCalendar: () => ({}),
   initialize: () => !tables.size,
   read: name => tables.get(name) || '',
   write(name, content) {
@@ -26,28 +27,41 @@ module.exports = function today() {
 
   },
   './csv': (module, require) => {
-function parseCsv(text, sep = ';') {
+function csvRows(text, sep = ';', strict = true) {
   text = text.replace(/^﻿/, '');
   const rows = [];
-  let row = [], field = '', inQ = false;
+  let row = [], field = '', inQ = false, closed = false;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (inQ) {
       if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
-      else if (c === '"') inQ = false;
+      else if (c === '"') { inQ = false; closed = true; }
       else field += c;
-    } else if (c === '"') inQ = true;
-    else if (c === sep) { row.push(field); field = ''; }
+    } else if (c === '"') {
+      if (strict && (field || closed)) throw new Error('Ungültiges Anführungszeichen.');
+      inQ = true;
+    } else if (c === sep) { row.push(field); field = ''; closed = false; }
     else if (c === '\n' || c === '\r') {
+      closed = false;
       if (c === '\r' && text[i + 1] === '\n') i++;
       row.push(field); field = '';
       if (row.some(v => v !== '')) rows.push(row);
       row = [];
-    } else field += c;
+    } else {
+      if (strict && closed) throw new Error('Unerwartetes Zeichen nach Feldende.');
+      field += c;
+    }
   }
   row.push(field);
   if (row.some(v => v !== '')) rows.push(row);
-  const [head = [], ...body] = rows;
+  if (strict && inQ) throw new Error('Nicht geschlossenes CSV-Feld.');
+  return rows;
+}
+
+function parseCsv(text, sep = ';', columns) {
+  const [head = [], ...body] = csvRows(text, sep, Boolean(columns));
+  if (columns && (head.length !== columns.length || columns.some((c, i) => head[i] !== c) ||
+      body.some(r => r.length !== columns.length))) throw new Error('Ungültige CSV-Kopfzeile oder Zeilenstruktur.');
   return body.map(r => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ''])));
 }
 
@@ -61,7 +75,7 @@ function writeCsv(COLUMNS, rows) {
   return '﻿' + [COLUMNS.join(';'), ...lines].join('\r\n') + '\r\n';
 }
 
-module.exports = { parseCsv, writeCsv };
+module.exports = { parseCsv, writeCsv, csvRows };
 
   },
   './forecast': (module, require) => {
@@ -189,16 +203,23 @@ function stack(bookings) {
   return sorted;
 }
 
-function load(projects = projectMap()) {
-  const rows = parseCsv(read('buchungen.csv'));
+function normalize(rows, projects) {
   if (rows.length && !('Stundenart' in rows[0])) throw new Error('Ungültiges Format in buchungen.csv');
-  return stack(rows.map(r => fromRow(r, projects)));
+  const entries = stack(rows.map(r => fromRow(r, projects)));
+  require('./data').classify?.(entries);
+  return entries;
+}
+
+function load(projects = projectMap()) {
+  return normalize(parseCsv(read('buchungen.csv')), projects);
 }
 
 function save(bookings, projects = projectMap()) {
-  const sorted = stack(bookings);
-  const text = writeCsv(COLUMNS, sorted.map(b => toRow(b, projects)));
-  write('buchungen.csv', text);
+  const rows = stack(bookings).map(b => toRow(b, projects));
+  // Auch neue und umgebuchte Reisen vor dem Schreiben nach denselben Regeln einstufen.
+  const entries = require('./data').external ? normalize(rows, projects) : [];
+  write('buchungen.csv', writeCsv(COLUMNS, rows));
+  return entries;
 }
 
 // Lokale Buchungen aus der Oberfläche übernehmen; Buchungen mit anderem Status bleiben unangetastet.
@@ -221,8 +242,10 @@ function saveLocal(localList) {
     target: e.target, location: e.location || '', descInvoice: e.descInvoice || '', descInternal: e.descInternal || '',
     ledgerNo: '', ledgerStatus: '', created: e.created || (prev.get(e.id) || {}).created || new Date().toISOString(),
   }));
-  save([...fixed, ...local], projects);
-  return local.length;
+  const saved = save([...fixed, ...local], projects);
+  const travel = saved.filter(e => e.customerTravel != null || e.intlTravel != null)
+    .map(({ id, customerTravel, intlTravel }) => [id, { customerTravel, intlTravel }]);
+  return travel.length ? { count: local.length, travel } : { count: local.length };
 }
 
 // Konto-Buchungen zum Löschen vormerken (mark = true) oder die Vormerkung aufheben (mark = false).
@@ -313,7 +336,7 @@ function markText(id, descInvoice, descInternal) {
   return { status: b.status };
 }
 
-module.exports = { loadProjects, load, save, saveLocal, markDelete, markMove, markText };
+module.exports = { COLUMNS, STATUS, targetKey, loadProjects, load, save, saveLocal, markDelete, markMove, markText };
 
   },
   './analysis': (module, require) => {
@@ -372,17 +395,18 @@ function loadRoll() {
 }
 
 const isCustomerTravel = b => {
+  if (b.customerTravel != null) return b.customerTravel;
   const id = String(b.target || '').split('|')[0];
   return id ? !id.startsWith('BÜRO-') : !/^Kicherbüro\b/i.test(b.customer || '');
 };
-const isIntlTravel = b => b.kind === 'Reise' && (/^Ausland$/i.test(b.location || '')
-  || /\b(international|Flug|flight)\b/i.test(`${b.descInvoice} ${b.descInternal}`));
+const isIntlTravel = b => b.kind === 'Reise' && (b.intlTravel ?? (/^Ausland$/i.test(b.location || '')
+  || /\b(international|Flug|flight)\b/i.test(`${b.descInvoice} ${b.descInternal}`)));
 const TRAVEL_CAP = 8; // internationale Reise an freien Tagen: höchstens 8 h je Tag
 
 const isFza = b => b.kind === 'nicht fakturiert' && /^\s*FZA\b/i.test(b.descInvoice || '');
 
 // Auswertung für alle Wochen mit Buchungen bis heute (bzw. bis `until`)
-function analyse({ until = today() } = {}) {
+function analyse({ until = today(), calendar = require('./data').readCalendar() } = {}) {
   const bookings = store.load();
 
   const first = bookings.reduce((m, b) => (b.date < m ? b.date : m), bookings[0]?.date || until);
@@ -399,14 +423,14 @@ function analyse({ until = today() } = {}) {
   const lastBooking = bookings.reduce((m, b) => (b.date > m ? b.date : m), first);
   const endDate = lastBooking > until ? lastBooking : until;
   for (let date = mondayOf(first); date <= addDays(mondayOf(endDate), 6); date = addDays(date, 1)) {
-    const soll = sollOf(date);
+    const soll = calendar[date]?.soll ?? sollOf(date);
     const list = date <= until ? byDate.get(date) || [] : []; // künftige Tage zählen noch nicht
-    const day = { date, soll: date >= firstYearStart && date <= until ? soll : 0, holiday: holidayName(date),
-      billable: 0, travel: 0, unbilled: 0, absence: 0, teilzeit: 0, fza: 0, fzv: 0, forecast: 0, offBillable: 0, offTravel: 0, offTravelIntl: 0, offOther: 0, rollHours: 0, approved: 0 };
+    const day = { date, soll: date >= firstYearStart && date <= until ? soll : 0, holiday: calendar[date]?.holiday ?? holidayName(date),
+      billable: 0, travel: 0, unbilled: 0, absence: 0, teilzeit: 0, forecast: 0, offBillable: 0, offTravel: 0, offTravelIntl: 0, offOther: 0, rollHours: 0, approved: 0 };
     for (const b of list) {
       const h = b.hours;
       if (soll > 0) {
-        if (isFza(b)) { day.fza += h; day.absence += h; } // genommener Freizeitausgleich
+        if (isFza(b)) day.absence += h; // genommener Freizeitausgleich
         else if (b.kind === 'fakturiert') { day.billable += h; if (isForecast(b)) day.forecast += h; }
         else if (b.kind === 'Reise') { if (isCustomerTravel(b)) day.travel += h; else day.unbilled += h; }
         else if (b.kind === 'nicht fakturiert') day.unbilled += h;
@@ -420,7 +444,6 @@ function analyse({ until = today() } = {}) {
     // Abwesenheit höchstens bis zum verbleibenden Soll (z. B. Urlaub + Teilzeit am selben Tag), sonst wird der Nenner zu klein
     day.absenceRaw = day.absence;
     day.absence = Math.min(day.absence, day.soll);
-    if (day.soll > 0) day.fzv = Math.max(0, day.billable - day.forecast + day.travel - (day.soll - day.absence));
     day.rollHours = day.offBillable + Math.min(day.offTravelIntl, TRAVEL_CAP);
     days.set(date, day);
   }
@@ -443,7 +466,7 @@ function analyse({ until = today() } = {}) {
   for (let mon = mondayOf(first); mon <= mondayOf(endDate); mon = addDays(mon, 7)) {
     const ds = [0, 1, 2, 3, 4, 5, 6].map(i => days.get(addDays(mon, i)));
     const w = { monday: mon, ...isoWeek(mon), future: mon > until, days: ds };
-    for (const k of ['soll', 'billable', 'travel', 'unbilled', 'absence', 'teilzeit', 'fzv', 'fza', 'offBillable', 'offTravel', 'offTravelIntl', 'offOther', 'rollHours'])
+    for (const k of ['soll', 'billable', 'travel', 'unbilled', 'absence', 'teilzeit', 'offBillable', 'offTravel', 'offTravelIntl', 'offOther', 'rollHours'])
       w[k] = ds.reduce((t, d) => t + d[k], 0);
     w.rollWorkedDays = w.rollHours / 8;
     w.rollApprovedDays = ds.reduce((t, d) => t + d.approved, 0);
@@ -453,7 +476,7 @@ function analyse({ until = today() } = {}) {
   }
 
   // Jahre und Monate (nach Kalendertag)
-  const sumKeys = ['soll', 'billable', 'travel', 'unbilled', 'absence', 'teilzeit', 'fzv', 'fza', 'offBillable', 'offTravelIntl', 'rollHours', 'approved'];
+  const sumKeys = ['soll', 'billable', 'travel', 'unbilled', 'absence', 'teilzeit', 'offBillable', 'offTravelIntl', 'rollHours', 'approved'];
   const group = keyOf => {
     const m = {};
     for (const d of days.values()) {
@@ -461,7 +484,7 @@ function analyse({ until = today() } = {}) {
       const g = (m[keyOf(d.date)] = m[keyOf(d.date)] || Object.fromEntries(sumKeys.map(k => [k, 0])));
       for (const k of sumKeys) g[k] += d[k];
     }
-    for (const g of Object.values(m)) { g.ratio = ratio(g); g.rollWorkedDays = g.rollHours / 8; g.rollApprovedDays = g.approved; g.saldo = g.fzv - g.fza; }
+    for (const g of Object.values(m)) { g.ratio = ratio(g); g.rollWorkedDays = g.rollHours / 8; g.rollApprovedDays = g.approved; }
     return m;
   };
   const years = group(d => d.slice(0, 4));
@@ -493,7 +516,8 @@ const store = require('./store');
 const { isForecast: hasForecast } = require('./forecast');
 
 const ADMIN = 'Zentrale für Unsinn – Admin';
-const isForecast = b => hasForecast(b) && b.project !== ADMIN;
+const isBudgetWork = b => b.budgetWork ?? (b.project === ADMIN);
+const isForecast = b => hasForecast(b) && !isBudgetWork(b);
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function loadConfig() {
@@ -503,6 +527,7 @@ function loadConfig() {
 }
 
 function analyse() {
+  const { budgetStart } = require('./data');
   const entries = store.load().filter(b => b.status !== 'löschen');
   const config = loadConfig();
   const groups = new Map();
@@ -512,8 +537,10 @@ function analyse() {
     if (!groups.has(name)) groups.set(name, c || { name, customers: [b.customer], terms: [String(b.customer).split(/[\s-]/)[0]], from: '' });
     return groups.get(name);
   };
-  for (const f of entries.filter(isForecast)) (groupOf(f).forecasts ||= []).push(f);
-  const admin = entries.filter(b => b.project === ADMIN);
+  for (const f of entries.filter(isForecast)) {
+    if (!budgetStart || f.date >= budgetStart) (groupOf(f).forecasts ||= []).push(f);
+  }
+  const admin = entries.filter(isBudgetWork);
   const today = require('./today')();
   const sum = l => Math.round(l.reduce((t, b) => t + b.hours, 0) * 100) / 100;
   const row = b => ({ id: b.id, date: b.date, hours: b.hours, status: b.status, customer: b.customer, project: b.project,
@@ -521,7 +548,7 @@ function analyse() {
   const budgets = [...groups.values()].map(g => {
     const booked = b => (b.created ? String(b.created).slice(0, 10) : b.date);
     const first = g.from || g.forecasts.map(booked).sort()[0];
-    const from = first;
+    const from = budgetStart && first < budgetStart ? budgetStart : first;
     const re = new RegExp(`(^|[^\\p{L}\\p{N}])(${g.terms.map(esc).join('|')})(?![\\p{L}\\p{N}])`, 'u');
     const hits = admin.filter(b => re.test(b.descInternal || ''));
     const used = hits.filter(b => b.date >= from);
@@ -555,6 +582,7 @@ const today = require('./today');
 const store = require('./store');
 
 function sync() {
+  if (require('./data').external) throw new Error('Demo-Sync ist für externe Daten gesperrt.');
   const monday = mondayOf(today());
   const from = addDays(monday, -7);
   const to = addDays(monday, 13);
@@ -565,6 +593,7 @@ function sync() {
 }
 
 function transfer({ submit, revision }) {
+  if (require('./data').external) throw new Error('Demo-Sync ist für externe Daten gesperrt.');
   const entries = store.load();
   const pending = entries.filter(b => ['lokal', 'ändern', 'löschen'].includes(b.status));
   const current = revisionOf(pending);
@@ -607,7 +636,7 @@ module.exports = { sync, transfer };
   './actions': (module, require) => {
 const store = require('./store');
 const { analyse, holidays } = require('./analysis');
-const { updated } = require('./data');
+const { updated, readCalendar } = require('./data');
 const budget = require('./budget');
 const ledger = require('./ledger');
 
@@ -616,10 +645,11 @@ function entries() {
   const days = {};
   for (const y of [year - 1, year, year + 1]) Object.assign(days, Object.fromEntries(holidays(y)));
   const approved = {};
-  for (const week of analyse().weeks) {
+  const calendar = readCalendar();
+  for (const week of analyse({ calendar }).weeks) {
     for (const d of week.days) if (d.approved) approved[d.date] = d.approved;
   }
-  return { entries: store.load(), updated: updated(), holidays: days, rollApproved: approved };
+  return { entries: store.load(), updated: updated(), holidays: days, calendar, rollApproved: approved };
 }
 
 module.exports = {
@@ -627,7 +657,7 @@ module.exports = {
   entries,
   analysis: () => analyse(),
   budget: budget.analyse,
-  save: list => ({ count: store.saveLocal(list) }),
+  save: store.saveLocal,
   delete: b => store.markDelete(b.ids, b.mark),
   move: b => store.markMove(b.id, b.date, b.hours, b.target),
   text: b => store.markText(b.id, b.descInvoice, b.descInternal),
@@ -637,7 +667,7 @@ module.exports = {
 
   },
   './init': (module, require) => {
-const { initialize, own, write } = require('./data');
+const { initialize, write } = require('./data');
 const { writeCsv } = require('./csv');
 const { addDays, sollOf } = require('./analysis');
 const store = require('./store');
@@ -657,6 +687,8 @@ const projects = [
   ['Kicherbüro', 'BÜRO-WISSEN', 'Quatschakademie', 'Fortbildung', 'Scherzlehrling', 'WITZ', '', 'X', 'Remote|Onsite in Faxenhausen'],
 ];
 const columns = ['Kunde', 'ProjektID', 'Projekt', 'Arbeitspaket', 'Rolle', 'Rollencode', 'Fakturierbar', 'NichtFakturierbar', 'Orte'];
+const budgetColumns = ['Budget', 'Kunden', 'Suchbegriffe', 'Ab'];
+const rollColumns = ['Datum', 'Tage', 'Art', 'Gebucht', 'SaldoNach', 'Beleg', 'Kommentar'];
 
 // Monatlicher Schwerpunkt, zweites Vorhaben, interne Zeit und zusätzliche Projektstunden.
 const phases = [
@@ -712,6 +744,7 @@ function fillYear(add) {
 
 function init() {
   if (!initialize()) return;
+  const { own } = require('./data');
   const monday = '2026-12-14';
   const date = n => addDays(monday, n);
   function table(name, header, rows) {
@@ -719,11 +752,11 @@ function init() {
     write(name, writeCsv(header, records));
   }
   table('projekte.csv', columns, projects);
-  table('budget.csv', ['Budget', 'Kunden', 'Suchbegriffe', 'Ab'], [
+  table('budget.csv', budgetColumns, [
     ['Goldquak', 'Gräfin Goldquak', 'Goldquak', ''],
     ['Flausch', 'Wolkenwäscherei Flausch', 'Flausch', ''],
   ]);
-  table('rollstunden.csv', ['Datum', 'Tage', 'Art', 'Gebucht', 'SaldoNach', 'Beleg', 'Kommentar'], [
+  table('rollstunden.csv', rollColumns, [
     [date(-2), '0,25', 'Gutschrift', date(-1), '0,25', 'ROLLE-1', 'Eilzustellung am Samstag'],
   ]);
   if (own) return store.save([]);
@@ -774,7 +807,7 @@ function init() {
   store.save(bookings);
 }
 
-module.exports = { init };
+module.exports = { init, columns, budgetColumns, rollColumns };
 
   },
   };

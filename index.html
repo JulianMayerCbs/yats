@@ -7,7 +7,7 @@
   <link rel="icon" href="data:,">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>yats - YetAnotherTimesheet App</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=caa059cbf49c">
 </head>
 <body spellcheck="false">
   <div class="demo-note"><b>yats - YetAnotherTimesheet App</b> Deine Eingaben werden weder gespeichert noch gesendet. Zum Zurücksetzen die Zeiterfassung neu laden.</div>
@@ -21,8 +21,8 @@
     <span id="findCount" class="muted find-count"></span>
     <div class="spacer"></div>
     <div id="weekSum" class="muted"></div>
-    <button id="ledgerSync" title="Demo-Sync: Buchungen aus dem Zeitkonto holen (Vorwoche bis nächste Woche), Vorgemerktes prüfen und nach Rückfrage übertragen – nur lokale Simulation, keine Datenübermittlung">⟳ Demo-Sync</button>
-    <button id="openAnalysis" title="Utilization (Billable-Quote, FZV/FZA, Rollstunden) in eigenem Fenster öffnen">Utilization</button>
+    <button id="ledgerSync" disabled title="Demo-Sync: Buchungen aus dem Zeitkonto holen (Vorwoche bis nächste Woche), Vorgemerktes prüfen und nach Rückfrage übertragen – nur lokale Simulation, keine Datenübermittlung">⟳ Demo-Sync</button>
+    <button id="openAnalysis" title="Utilization (Billable-Quote und Rollstunden) in eigenem Fenster öffnen">Utilization</button>
     <button id="openAnalytics" title="Analytics: Buchungen frei auswerten – Pivot, Grafik und Liste – in eigenem Fenster">Analytics</button>
     <button id="openBudget" title="Pre-Booked: Vorausbuchungen (FORECAST) je Kunde und ihre Abarbeitung auf Admin – in eigenem Fenster">Pre-Booked</button>
     <button id="powerOff" class="power" title="YATS beenden: lokalen Server stoppen" aria-label="YATS beenden">⏻</button>
@@ -45,6 +45,10 @@
       <section class="pane" id="paneHelp">
         <h3 class="pane-h" data-pane="help"><span>Bedienung</span><span class="chev"></span></h3>
         <div class="pane-b help">
+          <h4>Zwei-Wochen-Ansicht</h4>
+          <p>Unten rechts siehst du die <b>FZA-Balance</b> für die gewählte Woche und die Vorwoche. Ein Klick auf die obere KW klappt die Vorwoche ein oder aus. Sie zählt weiter mit.</p>
+          <p>Fakturierte Arbeit und Kundenreisen über dem jeweiligen Tagessoll bauen Budget auf. Für Freizeitausgleich buchst du nicht fakturiert und beginnst den Rechnungstext mit „FZA“. Das senkt das Soll wie Urlaub und verbraucht Budget.</p>
+          <p>Ein Plus zeigt verfügbares Budget, ein Minus mehr genommenen als aufgebauten Ausgleich. Die Balance gilt nur für den angegebenen Zeitraum.</p>
           <h4>Blöcke</h4>
           <dl>
             <dt>Leere Fläche ziehen</dt><dd>neuer Block im gewählten Projekt (Klick = 1 h)</dd>
@@ -77,15 +81,11 @@
           <dl>
             <dt>Soll</dt><dd>8 h je Werktag laut Arbeitskalender (Feiertag 0 h, Heiligabend/Silvester 4 h) minus Teilzeit und Abwesenheit (Urlaub, Krank, FZA)</dd>
             <dt>%</dt><dd>Billable-Quote: fakturiert + Reise auf Kundenprojekten geteilt durch Soll (interne Reise, z. B. Zentrale für Unsinn, zählt nicht); grün ab 80 %, künftige Tage „–“; neben der KW für die Woche bis heute</dd>
-            <dt>FZV +</dt><dd>Freizeitverlust: nur fakturiert + Reise über dem Soll, z. B. 9 h fakturiert bei 8 h Soll = +1; Admin, Schulung, andere nicht fakturierte Zeit und Forecast zählen nicht</dd>
-            <dt>FZA −</dt><dd>Freizeitausgleich: nicht fakturierte Buchung mit Rechnungstext „FZA“; senkt das Soll wie Urlaub</dd>
-            <dt>Forecast</dt><dd>Vorausbuchung: beim Kunden schon fakturiert, aber noch nicht gearbeitet. Kennzeichen: „FORECAST“ in Großbuchstaben, am besten im internen Text (dort später auch vermerken, wann abgearbeitet). Zählt in die Billable-Quote, nicht in FZV und Rollstunden; Budget und Abarbeitung unter Pre-Booked</dd>
+            <dt>Forecast</dt><dd>Vorausbuchung: beim Kunden schon fakturiert, aber noch nicht gearbeitet. Kennzeichen: „FORECAST“ in Großbuchstaben, am besten im internen Text (dort später auch vermerken, wann abgearbeitet). Zählt in die Billable-Quote, nicht für die FZA-Balance oder Rollstunden; Budget und Abarbeitung unter Pre-Booked</dd>
             <dt>Roll +</dt><dd>Rollstunden an Wochenende/Feiertag: fakturiert + internationale Reise (max. 8 h); ✓ = im Zeitkonto genehmigt</dd>
-            <dt>Saldo</dt><dd>FZV − FZA je Kalenderjahr und Rollstunden (mit Tagen) in der Utilization</dd>
           </dl>
           <h4>Sonst</h4>
           <dl>
-            <dt>Oben</dt><dd>Vorwoche (Kopf „KW“ anklicken = ein-/ausblenden)</dd>
             <dt>Raster</dt><dd>15 min, Blöcke rutschen lückenlos nach oben</dd>
             <dt>Alt+← / →</dt><dd>Woche wechseln</dd>
             <dt>← ↑ ↓ →</dt><dd>zur Nachbarbuchung springen (↑/↓ im Tag, ←/→ Nachbartag)</dd>
@@ -104,6 +104,10 @@
     </section>
   </div>
 
+  <output id="fzaBalance" aria-atomic="true" title="Freizeitausgleich für die gewählte Woche und ihre Vorwoche">
+    <span id="fzaPeriod" class="muted"></span>
+    <span>FZA-Balance <strong id="fzaValue"></strong></span>
+  </output>
   <div id="toast" class="toast"></div>
   <dialog id="ledgerDlg" class="ledger-dlg">
     <form method="dialog">
@@ -115,8 +119,8 @@
       </menu>
     </form>
   </dialog>
-  <script src="runtime.js?v=70b7172da014"></script>
-  <script src="brands.js"></script>
-  <script src="app.js"></script>
+  <script src="runtime.js?v=ad6041609c77"></script>
+  <script src="brands.js?v=67731da73882"></script>
+  <script src="app.js?v=0b7fa5c822b4"></script>
 </body>
 </html>

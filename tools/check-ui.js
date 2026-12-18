@@ -15,7 +15,8 @@ function check(dir) {
     assert.equal(html.split(`id="${id}"`).length, 2, `Genau ein Element #${id} erwartet`);
   }
   const setup = read('setup.html');
-  for (const id of ['setup', 'dir', 'launchpad', 'from', 'startMenu', 'desktop', 'save', 'busy', 'progress', 'cancel', 'open']) {
+  for (const id of ['setup', 'dir', 'launchpad', 'choices', 'from', 'sfBox', 'successFactors', 'startMenu', 'desktop', 'save', 'busy',
+    'busyTitle', 'progress', 'cancel', 'open']) {
     assert.equal(setup.split(`id="${id}"`).length, 2, `Genau ein Element #${id} im Startscreen erwartet`);
   }
   assert.doesNotMatch(read('auswertung.html') + read('auswertung.js'), /\bfz[av]\b/i);

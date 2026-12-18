@@ -57,13 +57,9 @@ function initialize({ dir, sap, demo = false, link = false }, base = root) {
         else validateHeader(name, fs.readFileSync(file, 'utf8'));
       }
     } else {
-      const settings = json(path.join(root, 'config.example.json'));
-      if (sap) {
-        // nur Systemwerte aus der Launchpad-Adresse; alles Übrige aus config.example.json
-        const { origin, client, language } = sap;
-        settings.sap = { ...settings.sap, origin, client, language, enabled: true };
-        require('./sap-edge').config(settings.sap);
-      }
+      let settings = json(path.join(root, 'config.example.json'));
+      // sap: { system: { origin, client, language }, sap: ermittelte und geprüfte Dienstwerte, sf: { origin, companyId } }
+      if (sap) settings = require('./sap-discover').apply(settings, sap);
       for (const name of tables) {
         const csv = fs.readFileSync(path.join(source, name + '.csv'), 'utf8').trimEnd().split(/\r?\n/);
         create(path.join(dir, name + '.csv'), '\uFEFF' + (demo ? csv.join('\r\n') : csv[0]) + '\r\n');

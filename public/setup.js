@@ -7,8 +7,44 @@ async function request(path, body) {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-YATS': 'setup' }, body: JSON.stringify(body),
   });
   const result = await response.json();
-  if (!response.ok) throw Error(result.error);
+  if (!response.ok) throw Object.assign(Error(result.error), { choices: result.choices });
   return result;
+}
+// Mehrdeutige Treffer aus dem Launchpad: der Nutzer wählt, YATS rät nicht
+function showChoices(choices) {
+  const box = $('choices');
+  box.replaceChildren();
+  for (const { field, label, options } of choices) {
+    const set = document.createElement('fieldset');
+    const legend = document.createElement('legend');
+    legend.textContent = label;
+    set.append(legend);
+    for (const option of options) {
+      const row = document.createElement('label');
+      row.className = 'check';
+      const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'choice-' + field, value: option.value });
+      input.dataset.field = field;
+      row.append(input, ' ' + option.label);
+      set.append(row);
+    }
+    box.append(set);
+  }
+  box.hidden = !choices.length;
+}
+// Antworten auf offene Auswahlen; null, solange eine Gruppe ohne Auswahl ist
+function selection() {
+  const select = {};
+  for (const set of $('choices').querySelectorAll('fieldset')) {
+    const checked = set.querySelector('input:checked');
+    if (!checked) return null;
+    select[checked.dataset.field] = checked.value;
+  }
+  return select;
+}
+function discovering(on) {
+  $('busyTitle').textContent = on ? 'SAP-Werte aus dem Launchpad ermitteln und prüfen …' : 'SAP wird initialisiert …';
+  if (on) $('progress').removeAttribute('value');
+  $('busy').hidden = !on;
 }
 // gleiche Regeln wie tools/sap-edge.js fromLaunchpad: nur https ohne Zugangsdaten, dreistelliger sap-client
 function launchpadError(value) {
@@ -20,25 +56,44 @@ function launchpadError(value) {
   } catch { /* ungültig */ }
   return 'Vollständige https-Adresse des SAP-Launchpads mit sap-client aus der Adresszeile kopieren.';
 }
+// gleiche Regeln wie tools/sap-edge.js fromSuccessFactors: nur https ohne Zugangsdaten, mit company=…
+function sfError(value) {
+  try {
+    const url = new URL(value.trim());
+    const company = url.searchParams.get('company') || url.searchParams.get('bplte_company') || '';
+    if (url.protocol === 'https:' && !url.username && !url.password && /^[\w.-]+$/.test(company)) return '';
+  } catch { /* ungültig */ }
+  return 'Vollständige https-Anmeldeadresse von SuccessFactors mit company=… einfügen.';
+}
 const withSap = () => !!$('launchpad').value.trim();
+const edited = {};
 function update() {
   $('fromBox').hidden = !withSap();
   $('save').textContent = state.configured ? 'Initialisierung starten' : withSap() ? 'Einrichten und initialisieren' : 'Einrichten';
 }
-// Vorbelegung aus einem offenen Launchpad-Tab im YATS-Edge; kein Treffer lässt das Feld leer
+// Vorbelegung aus offenen Tabs im YATS-Edge; überschreibt die Vorgabe, nie eine eigene Eingabe. Kein Treffer ändert nichts.
 async function prefill() {
-  if (state.configured || running || withSap()) return;
+  if (running) return;
   try {
-    const { launchpad } = await request('/api/setup/launchpad');
-    if (launchpad && !withSap() && !state.configured) { $('launchpad').value = launchpad; update(); }
+    if (!state.configured && !edited.launchpad) {
+      const { launchpad } = await request('/api/setup/launchpad');
+      if (launchpad && !edited.launchpad && !state.configured) { $('launchpad').value = launchpad; update(); }
+    }
+    if (!state.sfConfigured && !edited.successFactors) {
+      const { address } = await request('/api/setup/successfactors');
+      if (address && !edited.successFactors) $('successFactors').value = address;
+    }
   } catch { /* ohne Vorbelegung */ }
 }
 function show(next) {
   state = next;
+  const defaults = state.defaults || {};
   $('dir').value = state.dir;
   $('dir').readOnly = $('choose').hidden = state.fixed || state.configured;
-  $('launchpad').value = state.launchpad || $('launchpad').value;
+  $('launchpad').value = state.launchpad || (edited.launchpad ? $('launchpad').value : defaults.launchpad || '');
   $('launchpad').readOnly = state.configured;
+  if (!edited.successFactors) $('successFactors').value = state.sfConfigured ? '' : defaults.successFactors || '';
+  $('sfBox').hidden = !!state.sfConfigured;
   if (state.configured) $('dirText').textContent = 'Ordner und SAP sind eingerichtet. Es fehlt noch die einmalige Initialisierung aus SAP.';
   update();
 }
@@ -50,7 +105,8 @@ request('/api/setup').then(next => {
   $('save').disabled = false;
   prefill();
 }).catch(err => { $('message').textContent = err.message; });
-$('launchpad').oninput = () => { $('launchpad').setCustomValidity(''); update(); };
+$('launchpad').oninput = () => { edited.launchpad = true; $('launchpad').setCustomValidity(''); showChoices([]); update(); };
+$('successFactors').oninput = () => { edited.successFactors = true; $('successFactors').setCustomValidity(''); };
 window.addEventListener('focus', prefill);
 $('choose').onclick = async () => {
   $('choose').disabled = $('save').disabled = true;
@@ -113,20 +169,35 @@ $('setup').onsubmit = async event => {
   event.preventDefault();
   if (running) return;
   $('launchpad').setCustomValidity(withSap() && !state.configured ? launchpadError($('launchpad').value) : '');
-  if (!$('dir').reportValidity() || !$('launchpad').reportValidity() || (withSap() && !$('from').reportValidity())) return;
+  const sf = state.sfConfigured ? '' : $('successFactors').value.trim();
+  $('successFactors').setCustomValidity(sf ? sfError(sf) : '');
+  if (!$('dir').reportValidity() || !$('launchpad').reportValidity() || !$('successFactors').reportValidity() ||
+      (withSap() && !$('from').reportValidity())) return;
+  const select = selection();
+  if (!select) { $('message').textContent = 'Bitte in jeder Liste einen Eintrag auswählen.'; return; }
   running = $('save').disabled = $('setup').inert = true;
   $('conflicts').textContent = '';
   try {
     if (!state.configured) {
-      $('message').textContent = 'Ordner und Konfiguration anlegen …';
+      $('message').textContent = withSap() ? 'SAP-Werte ermitteln, Ordner und Konfiguration anlegen …' : 'Ordner und Konfiguration anlegen …';
+      discovering(withSap());
       const result = await request('/api/setup', { dir: $('dir').value.trim(), launchpad: $('launchpad').value.trim(),
-        startMenu: $('startMenu').checked, desktop: $('desktop').checked });
+        successFactors: sf, select, startMenu: $('startMenu').checked, desktop: $('desktop').checked }).finally(() => discovering(false));
+      showChoices([]);
       if (!result.initialize) return finish(result, 'Einrichtung gespeichert.');
       // ab hier gibt es Ordner und config.json: ein neuer Versuch startet nur die Initialisierung
       show(await request('/api/setup'));
+    } else {
+      // fehlende oder fiktive SAP-Werte nachtragen bzw. vorhandene prüfen, bevor initialisiert wird
+      $('message').textContent = 'SAP-Werte aus dem Launchpad prüfen …';
+      discovering(true);
+      await request('/api/setup/sap', { select, successFactors: sf }).finally(() => discovering(false));
+      showChoices([]);
+      if (sf) show(await request('/api/setup'));
     }
     await initialize();
   } catch (err) {
+    if (err.choices) showChoices(err.choices);
     $('message').textContent = err.message;
     if (state.configured) $('save').textContent = 'Initialisierung erneut starten';
   } finally {

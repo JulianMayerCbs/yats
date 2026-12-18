@@ -2,7 +2,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { setupState, initialize, chooseFolder } = require('./tools/init-data');
+const { setupState, initialize, chooseFolder, targetDir } = require('./tools/init-data');
 const { create: createShortcuts, HINT } = require('./tools/shortcut');
 const { randomUUID } = require('node:crypto');
 let setup = setupState();
@@ -24,6 +24,21 @@ function pendingInit() {
   try { return !setup && data.sapEnabled && api.status().needsInitialization; } catch { return false; }
 }
 const startScreen = () => setup ? 'setup' : pendingInit() ? 'init' : null;
+
+// Fehlende SAP-Werte (und SuccessFactors) aus dem angemeldeten Launchpad im YATS-Edge ermitteln und prüfen –
+// nur lesende GETs. Ergebnis { sap, sf } oder { choices } bei mehrdeutigen Treffern.
+async function discoverSap(current, select) {
+  const { resolve } = require('./tools/sap-discover');
+  try {
+    const session = await require('./tools/sap-edge').session(current);
+    return await resolve(session, current, select && typeof select === 'object' ? select : {});
+  } catch (err) {
+    if (err.status) throw err;
+    throw Object.assign(Error(err.name === 'TimeoutError' ? 'SAP antwortet nicht (Zeitüberschreitung).'
+      : 'SAP nicht erreichbar. Netzwerk bzw. VPN prüfen.'), { status: 502 });
+  }
+}
+const choicesResponse = choices => ({ error: 'Mehrere passende SAP-Einträge gefunden. Bitte auswählen.', choices });
 
 // Verknüpfungen sind Komfort: ein Fehler ist nur ein Hinweis, die Einrichtung bleibt gültig
 async function shortcutResult(choice) {
@@ -115,12 +130,18 @@ const server = http.createServer(async (req, res) => {
     if (route === 'GET /api/setup') {
       if (!startScreen()) return send(404, { error: 'Bereits eingerichtet.' });
       // nach der Einrichtung sind Ordner und Launchpad-Adresse fest; offen ist nur noch die Initialisierung
-      return send(200, setup ? { ...setup, configured: false, launchpad: '' }
-        : { dir: data.dir, fixed: true, configured: true, launchpad: require('./tools/sap-edge').config().launchpad });
+      // CBS-Vorgabe (setup-defaults.json) zum Vorbelegen; andere Firmen überschreiben oder leeren die Felder
+      const { launchpad: defaultLaunchpad, successFactors: defaultSf } = require('./setup-defaults.json');
+      const defaults = { launchpad: defaultLaunchpad, successFactors: defaultSf };
+      return send(200, setup ? { ...setup, configured: false, launchpad: '', defaults }
+        : { dir: data.dir, fixed: true, configured: true, launchpad: require('./tools/sap-edge').config().launchpad, sfConfigured: data.sfEnabled, defaults });
     }
     // Vorbelegung: offener Launchpad-Tab im YATS-Edge, sonst null
     if (route === 'GET /api/setup/launchpad')
       return send(startScreen() ? 200 : 404, { launchpad: setup ? await require('./tools/sap-edge').findLaunchpad() : null });
+    // Vorbelegung: offener SuccessFactors-Tab mit company=… im YATS-Edge, sonst null
+    if (route === 'GET /api/setup/successfactors')
+      return send(startScreen() ? 200 : 404, { address: startScreen() && !data?.sfEnabled ? await require('./tools/sap-edge').findSuccessFactors() : null });
     if (setup && !['GET /', 'GET /setup.js', 'GET /style.css', 'POST /api/setup', 'POST /api/setup/folder'].includes(route))
       return send(404, { error: 'Zuerst YATS einrichten.' });
     if (req.method === 'GET') {
@@ -167,6 +188,25 @@ const server = http.createServer(async (req, res) => {
         return send(200, result);
       } finally { busy = false; }
     }
+    // Startscreen nach der Einrichtung: fehlende oder fiktive SAP-Werte ermitteln, prüfen und nachschreiben,
+    // vollständige nur prüfen – vor jeder Initialisierung
+    if (route === 'POST /api/setup/sap') {
+      if (!fromSetup) return send(403, { error: 'Nur lokal in YATS.' });
+      if (startScreen() !== 'init') return send(409, { error: setup ? 'Zuerst YATS einrichten.' : 'SAP ist bereits initialisiert.' });
+      busy = true;
+      try {
+        const body = JSON.parse(text);
+        const sf = body.successFactors ? require('./tools/sap-edge').fromSuccessFactors(body.successFactors) : undefined;
+        const found = await discoverSap(data.settings.sap, body.select);
+        if (found.choices) return send(409, choicesResponse(found.choices));
+        const next = require('./tools/sap-discover').apply(data.settings, { ...found, sf });
+        if (JSON.stringify(next) !== JSON.stringify(data.settings)) {
+          const { revision } = await data.change(data.revision(), () => data.updateSettings(next));
+          res.setHeader('ETag', `"${revision}"`);
+        }
+        return send(200, { ok: true, successFactors: data.sfEnabled });
+      } finally { busy = false; }
+    }
     if (setup) {
       if (!fromSetup) return send(403, { error: 'Nur lokal in YATS.' });
       if (busy) return send(409, { error: 'Bereits eingerichtet.' });
@@ -176,12 +216,31 @@ const server = http.createServer(async (req, res) => {
         catch { return send(503, { error: 'Ordnerdialog nicht verfügbar. Bitte Pfad eingeben.' }); }
         finally { busy = false; }
       }
-      let body;
+      let body, sap, sf;
       try {
         body = JSON.parse(text);
-        // SAP-Systemwerte nur aus einer gültigen Launchpad-Adresse; ohne Adresse wird YATS ohne SAP eingerichtet
-        const sap = body.launchpad ? require('./tools/sap-edge').fromLaunchpad(body.launchpad) : undefined;
-        initialize({ dir: setup.fixed ? setup.dir : body.dir, link: !setup.fixed, sap });
+        // SAP-Systemwerte aus einer gültigen Launchpad-Adresse, alles Übrige aus dem Launchpad ermittelt und geprüft;
+        // ohne Adresse wird YATS ohne SAP eingerichtet. SuccessFactors nur mit gültiger Anmeldeadresse (company=…).
+        // Ein vorhandener YATS-Ordner behält seine config.json.
+        const dir = targetDir(setup.fixed ? setup.dir : body.dir);
+        if (!fs.existsSync(dir) || !fs.readdirSync(dir).length) {
+          if (body.launchpad) sap = { system: require('./tools/sap-edge').fromLaunchpad(body.launchpad) };
+          if (body.successFactors) sf = require('./tools/sap-edge').fromSuccessFactors(body.successFactors);
+        }
+      } catch (err) {
+        return send(400, { error: err.code || err instanceof SyntaxError || err instanceof TypeError
+          ? 'Ordner, Zugriffsrechte und Konfiguration prüfen.' : err.message });
+      }
+      if (sap) {
+        busy = true;
+        try {
+          const found = await discoverSap(sap.system, body.select);
+          if (found.choices) return send(409, choicesResponse(found.choices));
+          Object.assign(sap, found);
+        } finally { busy = false; }
+      }
+      try {
+        initialize({ dir: setup.fixed ? setup.dir : body.dir, link: !setup.fixed, sap: sap || sf ? { ...sap, sf } : undefined });
       } catch (err) {
         return send(400, { error: err.code || err instanceof SyntaxError || err instanceof TypeError
           ? 'Ordner, Zugriffsrechte und Konfiguration prüfen.' : err.message });

@@ -17,18 +17,29 @@ danach weder Initialisierung noch Ordnerwechsel, nur noch **SAP-Sync** für das 
    Checkouts auswählen oder den absoluten Pfad eingeben. Der letzte Unterordner darf
    fehlen. Einen vollständigen YATS-Ordner nur verknüpfen (ohne Launchpad-Adresse).
    Bei einem fehlerhaften expliziten Pfad diesen zuerst korrigieren.
-2. **SAP-Launchpad-Adresse** (optional): vorher im YATS-Edge am SAP-Launchpad anmelden. Ist dort
-   ein Launchpad-Tab offen, ist das Feld vorbelegt; sonst die Adresse aus der Adresszeile kopieren
+2. **SAP-Launchpad-Adresse** (optional): vorher im YATS-Edge am SAP-Launchpad anmelden. Vorbelegt ist
+   die Launchpad-Adresse von CBS; Kollegen anderer Firmen ersetzen sie durch ihre eigene. Ist im
+   YATS-Edge ein Launchpad-Tab offen, übernimmt YATS dessen Adresse; sonst die Adresse aus der Adresszeile kopieren
    (nur `https`, mit `sap-client`, z. B. `https://<SAP-Host>/sap/bc/ui2/flp?sap-client=…&sap-language=DE`).
    Keine Zugangsdaten eingeben. Mit Adresse erscheint das **Startdatum** (Vorgabe: 1. Januar des
    aktuellen Jahres); gelesen wird ab diesem Tag bis einschließlich 31. Dezember des aktuellen Jahres.
-3. Unter **Verknüpfung** sind „Verknüpfung im Startmenü“ und „Verknüpfung auf dem Desktop“
+   Alle übrigen SAP-Werte (Dienste, Zeiterfassungs-App, Stundenarten, Teilzeit) ermittelt YATS selbst
+   aus dem angemeldeten Launchpad, nur lesend; passen mehrere Einträge, wählt man aus einer kurzen Liste.
+3. **SuccessFactors-Adresse** (optional, für den Rollstunden-Sync): die SuccessFactors-Anmeldeadresse
+   der Firma, z. B. `https://<host>/login?company=<id>` (nur `https`, mit `company`, ohne Zugangsdaten).
+   Vorbelegt ist die CBS-Adresse; Kollegen anderer Firmen ersetzen sie. Ist im YATS-Edge eine
+   SuccessFactors-Seite mit `company=…` offen, übernimmt YATS deren Adresse. Leer bleibt der Rollstunden-Sync aus.
+4. Unter **Verknüpfung** sind „Verknüpfung im Startmenü“ und „Verknüpfung auf dem Desktop“
    vorausgewählt. YATS legt am Ende den Eintrag „YATS“ mit derselben Logik wie
    `install-shortcut.ps1` an; ein Fehler dabei ist nur ein Hinweis. Die Taskleiste lässt sich
    unter Windows nicht automatisch anheften: Startmenü → YATS → Rechtsklick → An Taskleiste anheften.
-4. **Einrichten** legt fünf leere CSV-Dateien und `config.json` aus den Vorgaben von
+5. **Einrichten** prüft mit Launchpad-Adresse zuerst die SAP-Werte: Erst wenn die `$metadata` des
+   Zeiterfassungs- und des Mitarbeiter-Service erreichbar sind und die benötigten Entitäten und Felder
+   enthalten, legt YATS fünf leere CSV-Dateien und `config.json` aus den Vorgaben von
    `config.example.json` nur im leeren Ordner an. Ursprung, Mandant und Sprache (Vorgabe aus
-   `config.example.json`) kommen aus der Launchpad-Adresse; SAP ist damit aktiv. Die ignorierte
+   `config.example.json`) kommen aus der Launchpad-Adresse, die übrigen Werte aus der Ermittlung;
+   SAP ist damit aktiv. „Nicht am SAP-Launchpad angemeldet“ und „… nicht gefunden oder keine
+   Berechtigung“ sind getrennte Meldungen. Die ignorierte
    `yats.local.json` enthält nur den Pfad, sofern nicht bereits vorgegeben. Mit Adresse startet
    direkt danach die Initialisierung mit Fortschrittsanzeige: sie liest Buchungen, Sollzeiten,
    Feiertage und Projekte monatsweise, überträgt nichts an SAP und speichert erst nach dem letzten
@@ -36,7 +47,9 @@ danach weder Initialisierung noch Ordnerwechsel, nur noch **SAP-Sync** für das 
 
 Schlägt die Initialisierung fehl (z. B. ohne SAP-Anmeldung) oder wird sie abgebrochen, zeigt der
 Startscreen die Meldung; es bleiben keine Teildaten. Ordner und `config.json` bestehen schon,
-„Initialisierung erneut starten“ wiederholt nur den Leselauf. Wird YATS vorher geschlossen, zeigt
+„Initialisierung erneut starten“ wiederholt nur den Leselauf, nachdem YATS die SAP-Werte erneut
+geprüft hat; fehlende oder noch fiktive Werte aus `config.example.json` ermittelt und schreibt es
+vorher nach. Wird YATS vorher geschlossen, zeigt
 `start.cmd` den Startscreen mit festem Ordner und fester Adresse erneut, solange SAP eingerichtet,
 aber noch keine Buchungen und Projekte vorhanden sind. Nach erfolgreicher Initialisierung läuft
 sie nie wieder. Ein per `YATS_DATA_DIR` erzwungener Pfad ist fest; für einen anderen Ordner die

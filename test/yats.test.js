@@ -86,13 +86,14 @@ test('Erststart nur lokal, Festpfad beachten und bestehende Daten nur verknüpfe
   const dir = fs.mkdtempSync(path.join(tmp, 'setup-'));
   const base = fs.mkdtempSync(path.join(tmp, 'base-'));
   const url = await startServer(t, ['server.js'], dir);
-  assert.deepEqual(await (await fetch(url + 'setup')).json(), { dir: fs.realpathSync(dir), fixed: true, configured: false, launchpad: '' });
+  assert.deepEqual(await (await fetch(url + 'setup')).json(), { dir: fs.realpathSync(dir), fixed: true, configured: false, launchpad: '',
+    defaults: { launchpad: require('../setup-defaults.json').launchpad, successFactors: require('../setup-defaults.json').successFactors } });
   const setup = (origin, extra = {}) => fetch(url + 'setup', { method: 'POST',
     headers: { Origin: origin, 'Content-Type': 'application/json', 'X-YATS': 'setup' },
     body: JSON.stringify({ dir: base, startMenu: true, desktop: false, ...extra }) });
   const origin = new URL(url).origin;
   assert.equal((await setup('https://example.invalid')).status, 403);
-  assert.equal((await setup(origin, { launchpad: 'https://sap.example.com/flp' })).status, 400);
+  assert.equal((await setup(origin, { launchpad: 'https://sap.example.invalid/flp' })).status, 400);
   assert.deepEqual(fs.readdirSync(dir), []);
   // ohne Launchpad-Adresse: ohne SAP einrichten, keine Initialisierung, Verknüpfungen sofort
   const done = await setup(origin, { launchpad: '' });
@@ -139,11 +140,14 @@ test('Startscreen: Einrichtung mit Launchpad-Adresse, dann einmalige Initialisie
   assert.equal(setupState({}, base, () => [{ DisplayName: 'Test', UserFolder: tmp }]).dir, path.join(tmp, 'Neu'));
   assert.equal(setupState({}, base, () => []).dir, path.join(os.homedir(), 'Zeiterfassung'));
   const dir = fs.mkdtempSync(path.join(tmp, 'init-'));
-  const tab = `https://sap.example.com/sap/bc/ui2/flp?${CLIENT}100`;
+  const tab = `https://sap.example.invalid/sap/bc/ui2/flp?${CLIENT}100`;
   const url = await startServer(t, ['-e', `
     const edge = require('./tools/sap-edge');
     edge.connect = async () => {};
     edge.findLaunchpad = async () => '${tab}';
+    edge.findSuccessFactors = async () => null;
+    // fiktives angemeldetes Launchpad statt YATS-Edge
+    edge.session = async () => require('./examples/sap-launchpad').session();
     // sap-api lädt die Daten; vor der Einrichtung gibt es sie noch nicht, daher erst beim ersten Laden ersetzen
     const Module = require('node:module');
     const load = Module._load;
@@ -174,23 +178,35 @@ test('Startscreen: Einrichtung mit Launchpad-Adresse, dann einmalige Initialisie
   assert.equal((await (await fetch(url + 'setup/launchpad')).json()).launchpad, tab);
   await post('sap/initialize', { from }, 404);
   // nur https mit dreistelligem sap-client; ungültige Adressen legen nichts an
-  for (const launchpad of [`http://sap.example.com/?${CLIENT}100`, 'https://sap.example.com/flp', `https://sap.example.com/?${CLIENT}1`,
-    `https://u:p@sap.example.com/?${CLIENT}100`, `https://sap.example.com/?${CLIENT}100&sap-language=Deutsch`, 'kein Link'])
+  for (const launchpad of [`http://sap.example.invalid/?${CLIENT}100`, 'https://sap.example.invalid/flp', `https://sap.example.invalid/?${CLIENT}1`,
+    `https://u:p@sap.example.invalid/?${CLIENT}100`, `https://sap.example.invalid/?${CLIENT}100&sap-language=Deutsch`, 'kein Link'])
     await post('setup', { dir, launchpad, startMenu: true, desktop: false }, 400);
   assert.deepEqual(fs.readdirSync(dir), []);
-  assert.deepEqual(await post('setup', { dir, launchpad: tab + '#Shell-home', startMenu: true, desktop: false }),
-    { ok: true, initialize: true });
-  const example = require('../config.example.json').sap;
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'))).sap,
-    { ...example, enabled: true, origin: 'https://sap.example.com', client: '100', language: example.language });
+  // SuccessFactors nur mit https-Anmeldeadresse samt company=…; ungültig legt nichts an
+  for (const successFactors of ['https://hr.example.com/login', 'http://hr.example.com/login?company=zzcorp', 'https://u:p@hr.example.com/login?company=zzcorp'])
+    await post('setup', { dir, launchpad: tab, successFactors, startMenu: true, desktop: false }, 400);
+  assert.deepEqual(fs.readdirSync(dir), []);
+  assert.deepEqual(await post('setup', { dir, launchpad: tab + '#Shell-home', successFactors: 'https://hr.example.com/login?company=zzcorp',
+    startMenu: true, desktop: false }), { ok: true, initialize: true });
+  const example = require('../config.example.json');
+  const written = JSON.parse(fs.readFileSync(path.join(dir, 'config.json')));
+  // Systemwerte aus der Adresse, Dienstwerte aus dem (fiktiven) Launchpad ermittelt und geprüft – nie Beispielwerte
+  assert.deepEqual(written.sap, { ...example.sap, enabled: true, origin: 'https://sap.example.invalid', client: '100',
+    language: example.sap.language, ...require('../examples/sap-launchpad').expected });
+  assert.deepEqual(written.successFactors, { ...example.successFactors, enabled: true, origin: 'https://hr.example.com', companyId: 'zzcorp' });
   // bis zur Initialisierung zeigt YATS den Startscreen mit festem Ordner und fester Adresse
   assert.match(await (await fetch(origin)).text(), /id="launchpad"/);
   const state = await (await fetch(url + 'setup')).json();
   assert.equal(state.configured && state.fixed, true);
   assert.equal(state.dir, fs.realpathSync(dir));
-  assert.match(state.launchpad, /^https:\/\/sap\.example\.com\/sap\/bc\/ui2\/flp\?/);
+  assert.match(state.launchpad, /^https:\/\/sap\.example\.invalid\/sap\/bc\/ui2\/flp\?/);
   assert.equal((await (await fetch(url + 'setup/launchpad')).json()).launchpad, null);
   await post('setup', { dir, launchpad: tab }, 409);
+  // vollständige Werte werden vor der Initialisierung nur geprüft, nicht neu geschrieben
+  const config = fs.readFileSync(path.join(dir, 'config.json'), 'utf8');
+  assert.deepEqual(await post('setup/sap', { select: {} }), { ok: true, successFactors: true });
+  assert.equal(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'), config);
+  assert.equal(state.sfConfigured, true);
   await post('sap/initialize', { from }, 403, {});
   for (const invalid of ['', `${year}-02-31`, `${year + 1}-01-01`]) await post('sap/initialize', { from: invalid }, 400);
   const bookings = () => fs.readFileSync(path.join(dir, 'buchungen.csv'), 'utf8');
@@ -270,8 +286,8 @@ test('SAP-Antworten nur mit expliziter Bestätigung auswerten, ohne Netzzugriff'
   assert.throws(() => parseBatch('<html></html>'), /Bestätigung/);
   const response = '--mock\r\nHTTP/1.1 201 Created\r\nContent-Type: application/json\r\n\r\n{"d":{"RecRowNo":"1"}}\r\n--mock--';
   assert.equal(parseBatch(response)[0].data.RecRowNo, '1');
-  const cookies = ['.sap.example.com', 'sap.example.com', 'example.com.evil.test', 'ample.com', ''].map(domain => ({ domain }));
-  assert.deepEqual(forHost(cookies, 'sap.example.com').map(c => c.domain), ['.sap.example.com', 'sap.example.com']);
+  const cookies = ['.sap.example.invalid', 'sap.example.invalid', 'example.com.evil.test', 'ample.com', ''].map(domain => ({ domain }));
+  assert.deepEqual(forHost(cookies, 'sap.example.invalid').map(c => c.domain), ['.sap.example.invalid', 'sap.example.invalid']);
 });
 
 test('Datenschutzscan erkennt Sitzungswerte, aber keinen Code', () => {
@@ -367,30 +383,30 @@ test('start.js öffnet immer das YATS-Edge-Profil, schon in der Einrichtung mit 
   for (const options of [{ setup: true, running: true }, {}, { sapEnabled: true, running: true }])
     assert.deepEqual(launchArgs(options), [profile, '--no-first-run', home]);
   t.mock.method(edge, 'config', assert.fail);
-  const sap = launchArgs({ sapEnabled: true, port: 9333, launchpad: 'https://sap.example.com/flp' });
+  const sap = launchArgs({ sapEnabled: true, port: 9333, launchpad: 'https://sap.example.invalid/flp' });
   assert.ok(sap.includes(profile) && sap.includes('--remote-debugging-port=9333'));
-  assert.deepEqual(sap.slice(-2), [home, 'https://sap.example.com/flp']);
+  assert.deepEqual(sap.slice(-2), [home, 'https://sap.example.invalid/flp']);
   assert.equal(launchArgs({ sfEnabled: true, port: 9333 }).at(-1), home);
-  for (const options of [{ setup: true }, {}, { sapEnabled: true, port: 9333, launchpad: 'https://sap.example.com/flp' }, { sfEnabled: true, port: 9333 }, { setup: true, running: true }])
+  for (const options of [{ setup: true }, {}, { sapEnabled: true, port: 9333, launchpad: 'https://sap.example.invalid/flp' }, { sfEnabled: true, port: 9333 }, { setup: true, running: true }])
     assert.ok(launchArgs(options).every(a => !a.startsWith('--user-data-dir=') || a === profile));
 });
 
 test('Launchpad-Adresse: Vorbelegung nur aus dem YATS-Edge-Port, Systemwerte streng geprüft', async t => {
   const edge = require('../tools/sap-edge');
   const language = require('../config.example.json').sap.language;
-  assert.deepEqual(edge.fromLaunchpad(` https://sap.example.com/sap/bc/ui2/flp?${CLIENT}100&sap-language=en#Shell-home `),
-    { origin: 'https://sap.example.com', client: '100', language: 'EN' });
-  assert.equal(edge.fromLaunchpad(`https://sap.example.com:8443/x?${CLIENT}001`).language, language);
-  for (const invalid of [`http://sap.example.com/?${CLIENT}100`, `https://sap.example.com/?${CLIENT}10`, 'https://sap.example.com/',
-    `https://u:p@sap.example.com/?${CLIENT}100`, `https://sap.example.com/?${CLIENT}100&sap-language=D`, '', null, 'sap.example.com'])
+  assert.deepEqual(edge.fromLaunchpad(` https://sap.example.invalid/sap/bc/ui2/flp?${CLIENT}100&sap-language=en#Shell-home `),
+    { origin: 'https://sap.example.invalid', client: '100', language: 'EN' });
+  assert.equal(edge.fromLaunchpad(`https://sap.example.invalid:8443/x?${CLIENT}001`).language, language);
+  for (const invalid of [`http://sap.example.invalid/?${CLIENT}100`, `https://sap.example.invalid/?${CLIENT}10`, 'https://sap.example.invalid/',
+    `https://u:p@sap.example.invalid/?${CLIENT}100`, `https://sap.example.invalid/?${CLIENT}100&sap-language=D`, '', null, 'sap.example.invalid'])
     assert.throws(() => edge.fromLaunchpad(invalid), /SAP-Launchpad-Adresse ungültig/, String(invalid));
   const urls = [];
   let tabs = [
     { type: 'page', url: 'http://localhost:4711/' },
-    { type: 'service_worker', url: `https://sap.example.com/sap/bc/ui2/flp?${CLIENT}100` },
-    { type: 'page', url: `http://sap.example.com/sap/bc/ui2/flp?${CLIENT}100` },
-    { type: 'page', url: 'https://sap.example.com/sap/bc/ui2/flp' },
-    { type: 'page', url: `https://sap.example.com/sap/bc/ui2/flp?${CLIENT}200&sap-language=DE#Shell-home` }];
+    { type: 'service_worker', url: `https://sap.example.invalid/sap/bc/ui2/flp?${CLIENT}100` },
+    { type: 'page', url: `http://sap.example.invalid/sap/bc/ui2/flp?${CLIENT}100` },
+    { type: 'page', url: 'https://sap.example.invalid/sap/bc/ui2/flp' },
+    { type: 'page', url: `https://sap.example.invalid/sap/bc/ui2/flp?${CLIENT}200&sap-language=DE#Shell-home` }];
   t.mock.method(globalThis, 'fetch', async url => { urls.push(url); return { json: async () => tabs }; });
   assert.equal(await edge.findLaunchpad(9333), tabs.at(-1).url);
   assert.equal(urls[0], 'http://127.0.0.1:9333/json/list');
@@ -408,7 +424,7 @@ test('ensureEdge meldet ein laufendes YATS-Profil ohne erreichbaren Port, statt 
   assert.equal(edge.profileRunning(lockDir), false);
   t.mock.method(edge, 'profileRunning', () => true);
   t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('fetch failed'); });
-  await assert.rejects(edge.ensureEdge(['https://sap.example.com/']), /alle YATS-Edge-Fenster schließen/);
+  await assert.rejects(edge.ensureEdge(['https://sap.example.invalid/']), /alle YATS-Edge-Fenster schließen/);
 });
 
 test('Rollstunden-API nur mit eingerichtetem SuccessFactors; Sitzungsfehler verständlich', async t => {
@@ -507,4 +523,57 @@ test('Schreibfehler beim Import setzt bereits ersetzte Tabellen zurück', async 
     data.write('kalender.csv', data.read('kalender.csv') + '\r\n');
   })), /Testfehler/);
   assert.equal(data.revision(), revision);
+});
+
+test('SAP-Ermittlung: fiktives Launchpad, Auswahl statt Raten, präzise Fehler', async () => {
+  const { resolve, missing, apply } = require('../tools/sap-discover');
+  const { SessionError, ServiceError } = require('../tools/sap-edge');
+  const launchpad = require('../examples/sap-launchpad');
+  const example = require('../config.example.json');
+  const system = { origin: 'https://sap.example.invalid', client: '100', language: 'DE' };
+  // Beispielwerte aus config.example.json gelten nie als gültig
+  assert.deepEqual(missing({ ...example.sap, ...system }), ['timesheetService', 'employeeService', 'entityType', 'appHash', 'partTimeRole', 'kinds']);
+  assert.deepEqual(missing({ ...example.sap }).slice(0, 1), ['origin']);
+  assert.deepEqual(missing({ ...system, ...launchpad.expected, partTimeRole: null }), []);
+  const session = launchpad.session();
+  assert.deepEqual(await resolve(session, { ...example.sap, ...system }), { sap: launchpad.expected });
+  assert.equal(session.requests.some(p => !p.startsWith('/sap/')), false);
+  // vollständige Werte: nur die beiden $metadata prüfen
+  const check = launchpad.session();
+  assert.deepEqual(await resolve(check, { ...system, ...launchpad.expected }), { sap: {} });
+  assert.deepEqual(check.requests, [launchpad.TIME + '$metadata', launchpad.EMPLOYEE + '$metadata']);
+  // mehrdeutig: Auswahl anbieten, gewählte Werte übernehmen, unbekannte Auswahl ablehnen
+  const apps = await resolve(launchpad.session({ twoApps: true, twoEmployees: true }), system);
+  assert.deepEqual(apps.choices.map(c => [c.field, c.options.map(o => o.value)]), [['appHash', ['Zeitbuchung-erfassen', 'Zeitbuchung-pflegen']]]);
+  const employees = await resolve(launchpad.session({ twoApps: true, twoEmployees: true }), system, { appHash: 'Zeitbuchung-pflegen' });
+  assert.deepEqual(employees.choices.map(c => [c.field, c.options.map(o => o.value)]), [['employeeService', [launchpad.EMPLOYEE, launchpad.OTHER_EMPLOYEE]]]);
+  const chosen = await resolve(launchpad.session({ twoApps: true, twoEmployees: true }), system,
+    { appHash: 'Zeitbuchung-pflegen', employeeService: launchpad.OTHER_EMPLOYEE });
+  assert.deepEqual([chosen.sap.appHash, chosen.sap.employeeService], ['Zeitbuchung-pflegen', launchpad.OTHER_EMPLOYEE]);
+  await assert.rejects(resolve(launchpad.session({ twoApps: true }), system, { appHash: 'Fremd-app' }), { status: 400 });
+  // nicht angemeldet ≠ Service nicht gefunden bzw. keine Berechtigung
+  await assert.rejects(resolve(launchpad.session({ loggedIn: false }), system), err => err instanceof SessionError && /Nicht am SAP-Launchpad angemeldet/.test(err.message));
+  await assert.rejects(resolve(launchpad.session({ noAccess: true }), system), err => err instanceof ServiceError && /nicht gefunden oder keine Berechtigung/.test(err.message));
+  await assert.rejects(resolve(launchpad.session({ noAccess: true }), { ...system, ...launchpad.expected }), err => err instanceof ServiceError && /HTTP 403/.test(err.message));
+  // übernehmen: SAP aktiv mit geprüften Werten, SuccessFactors nur mit Adresse
+  const next = apply(example, { system, sap: launchpad.expected, sf: { origin: 'https://hr.example.com', companyId: 'zzcorp' } });
+  assert.deepEqual(next.sap, { ...example.sap, ...system, ...launchpad.expected, enabled: true });
+  assert.equal(next.successFactors.enabled && next.successFactors.companyId, 'zzcorp');
+  assert.equal(apply(example, { system, sap: launchpad.expected }).successFactors.enabled, false);
+  assert.throws(() => apply(example, { system }), /unvollständig/);
+});
+
+test('SuccessFactors-Adresse streng prüfen; Datenschutz-Scan gibt nur die freigegebenen Einstiegsadressen frei', () => {
+  const { fromSuccessFactors } = require('../tools/sap-edge');
+  assert.deepEqual(fromSuccessFactors(' https://hr.example.com/login?company=zz.corp-1 '), { origin: 'https://hr.example.com', companyId: 'zz.corp-1' });
+  for (const invalid of ['https://hr.example.com/login', 'http://hr.example.com/login?company=zz', 'https://u:p@hr.example.com/login?company=zz',
+    'https://hr.example.com/login?company=a&company=b', 'https://hr.example.com/login?company=<x>', 'keine Adresse'])
+    assert.throws(() => fromSuccessFactors(invalid), { status: 400 }, invalid);
+  const { APPROVED, unapproved } = require('../tools/check-public');
+  const defaults = require('../setup-defaults.json');
+  assert.deepEqual(APPROVED, [defaults.launchpad, defaults.successFactors]);
+  assert.equal(unapproved(`"${defaults.launchpad}"`), '" "');
+  // nur die vollständigen Adressen: Host oder Mandant in anderem Zusammenhang bleiben Treffer
+  const host = new URL(defaults.launchpad).origin;
+  assert.equal(unapproved(host + '/sap/opu/odata/'), host + '/sap/opu/odata/');
 });

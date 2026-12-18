@@ -23,7 +23,22 @@ Der Ausknopf schlie?t bei aktivem SAP auch dieses Edge.
 
 Im **externen** `config.json` unter `sap`. `origin`, `client` und `language` übernimmt der
 Startscreen aus der eingegebenen SAP-Launchpad-Adresse (nur `https`, mit `sap-client`)
-und setzt dabei `enabled` auf `true`; die übrigen Werte stammen aus `config.example.json`:
+und setzt dabei `enabled` auf `true`. Die Dienstwerte ermittelt `tools/sap-discover.js` aus dem
+angemeldeten Launchpad im YATS-Edge, ausschließlich mit lesenden `GET`s:
+
+1. Launchpad-Startup (Target-Mappings) → SAPUI5-Apps und ihre `manifest.json` (`sap.app/dataSources`).
+2. Zeiterfassungs-App = App, deren OData-Dienst (`$metadata`) die benötigten Entitätsmengen und
+   Felder hat und deren JSON-Modell die Stundenarten (fakturiert, nicht fakturiert, Reise) beschreibt
+   → `appHash`, `timesheetService`, `entityType`, `kinds`.
+3. Mitarbeiter-Service = Dienst der App oder ihrer eigenen Bibliotheken mit `ConcurrentEmploymentSet`.
+4. Teilzeit (Stundenart und Leistungsart) nur bei eindeutigem Treffer im App-Code, sonst `partTimeRole: null`.
+
+Mehrdeutige Treffer zeigt der Startscreen als Auswahl; YATS rät nicht. Beispielwerte aus
+`config.example.json` gelten nie als gültig. Geschrieben wird erst, wenn beide `$metadata` erreichbar
+sind und passen. Fehler sind getrennt: „Nicht am SAP-Launchpad angemeldet“ (Umleitung zur Anmeldung,
+HTTP 401) bzw. „… nicht gefunden oder keine Berechtigung (HTTP 403/404)“.
+`setup-defaults.json` enthält nur die vorbelegten öffentlichen CBS-Einstiegsadressen (Launchpad und
+SuccessFactors-Anmeldung), keine Dienstwerte.
 
 | Schl?ssel | Bedeutung |
 |---|---|
@@ -71,7 +86,10 @@ Optional liest der Knopf **⟳ Rollstunden-Sync** das Zeitkonto der genehmigten 
 und dem aktuellen Saldo direkt aus SAP SuccessFactors – dieselben Daten wie
 „Time Information“ → Reiter **Time Accounts**. In SuccessFactors wird nichts geändert (nur `GET`).
 Der Knopf ist unabhängig von SAP-Sync und Initialisierung und erscheint nur bei
-`successFactors.enabled: true` im **externen** `config.json`:
+`successFactors.enabled: true` im **externen** `config.json`. `origin` und `companyId` übernimmt der
+Startscreen aus der optionalen **SuccessFactors-Adresse** (Anmeldeadresse der Firma, z. B.
+`https://<host>/login?company=<id>`; nur `https`, ohne Zugangsdaten, `company` Pflicht) und setzt
+`enabled` auf `true`; ohne Adresse bleibt der Rollstunden-Sync aus:
 
 | Schlüssel | Bedeutung |
 |---|---|

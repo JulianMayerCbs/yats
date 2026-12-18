@@ -1,0 +1,5 @@
+{
+  "_comment": "CBS-Vorgabe für den Startscreen: öffentliche Anmelde-Einstiegspunkte, von Julian freigegeben. Andere Firmen ersetzen oder leeren die Felder im Startscreen. Alle übrigen SAP-Werte ermittelt YATS zur Laufzeit aus dem Launchpad.",
+  "launchpad": "https://flp.cbs-consulting.de/sap/bc/ui2/flp?sap-client=015&sap-language=DE#Shell-home",
+  "successFactors": "https://hcm55.sapsf.eu/login?company=cbscorpora"
+}

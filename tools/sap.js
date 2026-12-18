@@ -74,7 +74,8 @@ async function* initializeRange(from) {
   const months = api.months(from, to);
   const dates = activeMonths();
   const rows = [], calendar = [], historical = [];
-  // Edge-/Anmeldefehler unverändert melden (z. B. „Keine SAP-Sitzung …“), nicht als unvollständige SAP-Daten
+  // Anmelde- und Servicefehler unverändert melden („Nicht am SAP-Launchpad angemeldet …“ bzw. „… nicht gefunden
+  // oder keine Berechtigung“), nicht als unvollständige SAP-Daten
   try { await edge.connect(); } catch (err) { throw Object.assign(err, { status: err.status || 503 }); }
   api.begin();
   const active = await api.projectRows(dates);

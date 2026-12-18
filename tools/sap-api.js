@@ -6,7 +6,9 @@
 //   Schreiben        TimeEntryCollection per $batch (C/U/D, AllowRelease "X") wie onSendApproval
 'use strict';
 const sap = require('./sap-edge');
-const { sap: config } = require('../lib/data').settings;
+const { settings } = require('../lib/data');
+// Bei jedem Zugriff lesen: die Einrichtung kann die SAP-Werte zur Laufzeit ergänzen
+const config = new Proxy({}, { get: (_, key) => settings.sap?.[key] });
 
 const dt = s => `datetime'${s}T00:00:00'`;
 const isoDate = v => new Date(Number(String(v).replace(/\D/g, ''))).toISOString().slice(0, 10);
@@ -191,7 +193,7 @@ async function prepare({ lines = [], deletes = [], updates = [] }) {
     if (assignmentName && !assignment) { r.problems.push('Arbeitspaket ' + assignmentName + ' nicht im Projekt'); continue; }
     if (!assignmentName && assignments.length) { r.problems.push('Projekt verlangt ein Arbeitspaket'); continue; }
     if (Object.keys(project.phases).length) { r.problems.push('Projekt hat Phasen – nur über die Oberfläche buchbar'); continue; }
-    if (line.kind === 'Teilzeit' && team.Lstar !== config.partTimeRole) { r.problems.push('Teilzeit nur auf Rolle Part Time'); continue; }
+    if (line.kind === 'Teilzeit' && (!config.partTimeRole || team.Lstar !== config.partTimeRole)) { r.problems.push('Teilzeit nur auf Rolle Part Time'); continue; }
     if (line.billable && !team.AllowBilled) { r.problems.push('Rolle erlaubt keine fakturierbaren Stunden'); continue; }
     if (!line.billable && !team.AllowUnbilled) { r.problems.push('Rolle erlaubt keine nicht fakturierbaren Stunden'); continue; }
     const dow = new Date(line.date + 'T00:00:00Z').getUTCDay();
@@ -210,7 +212,7 @@ async function prepare({ lines = [], deletes = [], updates = [] }) {
     if (rel.RELEASED || (rel.results && rel.results.some(x => x.RELEASED))) { r.problems.push('Projekt für diesen Tag bereits abgerechnet/gesperrt'); continue; }
 
     const rec = recordTemplate(empID);
-    const kind = team.Lstar === config.partTimeRole || line.kind === 'Teilzeit' ? 'Teilzeit'
+    const kind = config.partTimeRole && team.Lstar === config.partTimeRole || line.kind === 'Teilzeit' ? 'Teilzeit'
       : line.kind === 'Reise' ? 'Reise' : line.billable ? 'fakturiert' : 'nicht fakturiert';
     const awart = Object.keys(config.kinds).find(code => config.kinds[code] === kind);
     if (!awart) { r.problems.push('Zuordnung der Stundenart fehlt.'); continue; }

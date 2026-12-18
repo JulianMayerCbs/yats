@@ -8,6 +8,11 @@ const git = (...args) => execFileSync('git', ['--no-pager', ...args], { encoding
 const lines = s => s.split(/\r?\n/).filter(Boolean);
 const source = name => parseCsv(data.read(name + '.csv'), ';', true);
 const phrases = new Map();
+// Öffentliche Anmelde-Einstiegspunkte (setup-defaults.json), von Julian freigegeben: nur genau diese vollständigen
+// Adressen sind erlaubt. Host, Mandant oder Company ID in jedem anderen Zusammenhang bleiben Treffer.
+const APPROVED = ['https://flp.cbs-consulting.de/sap/bc/ui2/flp?sap-client=015&sap-language=DE#Shell-home',
+  'https://hcm55.sapsf.eu/login?company=cbscorpora'];
+const unapproved = text => APPROVED.reduce((t, url) => t.split(url).join(' '), text);
 // SAP-/SSO-Sitzungswerte (Cookie-Paare, Cookie-Header mit Wert). Code wie `Cookie: cookieHeader()` bleibt frei.
 const SESSION = /\b(?:MYSAPSSO2|SAP_SESSIONID\w*|sap-usercontext|SAP_SESSION|JSESSIONID|ESTSAUTH\w*|ajaxSecKey)\s*[=:]\s*["']?[^\s;"'`$<>{}(),]{8,}|^[\s"'>-]*(?:set-)?cookie\s*:\s*["']?[\w.-]+=[^\s;"'`$]{8,}/im;
 function add(type, value, min = 3) {
@@ -68,8 +73,9 @@ function scan() {
   const checks = rules();
   let findings = 0;
   function inspect(label, text) {
+    text = unapproved(text.normalize('NFC'));
     for (const [type, re] of checks) {
-      const hit = re.exec(text.normalize('NFC'));
+      const hit = re.exec(text);
       if (!hit) continue;
       if (++findings <= 24) console.error(`${label}:${text.slice(0, hit.index).split('\n').length} (${type})`);
     }
@@ -131,4 +137,4 @@ function scan() {
   if (findings) process.exitCode = 1;
 }
 if (require.main === module) scan();
-module.exports = { rules, SESSION };
+module.exports = { rules, SESSION, APPROVED, unapproved };

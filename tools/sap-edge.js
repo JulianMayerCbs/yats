@@ -27,18 +27,31 @@ const EDGE = () => ['ProgramFiles(x86)', 'ProgramFiles']
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// Nicht angemeldet (Umleitung zur Anmeldung, 401) – getrennt von „Service fehlt bzw. keine Berechtigung“ (ServiceError)
+const LOGIN = 'Nicht am SAP-Launchpad angemeldet. Bitte im YATS-Edge-Fenster am Launchpad anmelden und erneut versuchen.';
 class SessionError extends Error {
-  constructor(message) { super(message); this.name = 'SessionError'; this.status = 401; }
+  constructor(message = LOGIN) { super(message); this.name = 'SessionError'; this.status = 401; }
 }
+class ServiceError extends Error {
+  constructor(what, status) {
+    super(`${what} nicht gefunden oder keine Berechtigung (HTTP ${status}).`);
+    this.name = 'ServiceError'; this.status = 502;
+  }
+}
+const KINDS = ['fakturiert', 'nicht fakturiert', 'Reise', 'Teilzeit'];
 
-// Konfiguration prüfen – nur ein HTTPS-Ursprung, dreistelliger Mandant, relative Dienstpfade, lokaler Port
+// Konfiguration prüfen – nur ein HTTPS-Ursprung, dreistelliger Mandant, relative Dienstpfade, lokaler Port.
+// Ob die Werte zum System passen (statt Beispielwerte), prüft tools/sap-discover.js.
 function config(sap = require('../lib/data').settings.sap) {
   const service = s => typeof s === 'string' && /^\/[\w/-]+\/$/.test(s);
+  const kinds = sap?.kinds && typeof sap.kinds === 'object' ? Object.entries(sap.kinds) : [];
   let origin;
   try { origin = new URL(sap.origin); } catch { origin = null; }
   if (!sap || !origin || origin.protocol !== 'https:' || origin.origin !== sap.origin || !/^\d{3}$/.test(sap.client || '') ||
       !/^[A-Z]{2}$/i.test(sap.language || '') || !service(sap.timesheetService) || !service(sap.employeeService) ||
-      !sap.entityType || !sap.partTimeRole || !sap.kinds || !/^[\w.-]+$/.test(sap.appHash || '') ||
+      !/^[\w.]+\.\w+$/.test(sap.entityType || '') || !(sap.partTimeRole === null || /^\w+$/.test(sap.partTimeRole || '')) ||
+      !kinds.length || kinds.some(([code, kind]) => !/^\w+$/.test(code) || !KINDS.includes(kind)) ||
+      !/^[\w.-]+$/.test(sap.appHash || '') ||
       !Number.isInteger(sap.edgeDebugPort) || sap.edgeDebugPort < 1024 || sap.edgeDebugPort > 65535)
     throw Error('SAP-Konfiguration unvollständig. config.json mit config.example.json vergleichen.');
   return { ...sap, host: origin.hostname,
@@ -66,17 +79,34 @@ function fromLaunchpad(address) {
   return { origin: url.origin, client, language: language.toUpperCase() };
 }
 
-// Vorbelegung: offener Tab im YATS-Edge, der nach SAP Fiori Launchpad aussieht. Ohne Edge oder Treffer: null.
+// SuccessFactors-Anmeldeadresse der Firma (z. B. https://<host>/login?company=<id>): Ursprung und Company ID, nichts geraten
+function fromSuccessFactors(address) {
+  let url;
+  try { url = new URL(String(address ?? '').trim()); } catch { url = null; }
+  if (!url || url.protocol !== 'https:' || url.username || url.password)
+    throw Object.assign(Error('SuccessFactors-Adresse ungültig: die vollständige https-Adresse aus der Adresszeile kopieren.'), { status: 400 });
+  const ids = new Set(['company', 'bplte_company'].flatMap(p => url.searchParams.getAll(p)).filter(Boolean));
+  if (ids.size !== 1 || !/^[\w.-]+$/.test([...ids][0]))
+    throw Object.assign(Error('Company-ID fehlt in der SuccessFactors-Adresse (company=…). Die Anmeldeadresse eurer Firma vollständig einfügen, z. B. https://<host>/login?company=<id>.'), { status: 400 });
+  return { origin: url.origin, companyId: [...ids][0] };
+}
+
+// Vorbelegung: offener Tab im YATS-Edge, der nach SAP Fiori Launchpad bzw. SuccessFactors aussieht. Ohne Edge oder Treffer: null.
 const FLP = /\/sap\/bc\/ui2\/flp\b|\/FioriLaunchpad\.html\b|\/sap\/bc\/ui5_ui5\/ui2\/ushell\//i;
-async function findLaunchpad(port = (() => { try { return debugPort(); } catch { return defaultPort(); } })()) {
+// Port des YATS-Edge auch vor der Einrichtung: aus config.json, sonst der Standard-Port der Vorlage
+const edgePort = () => { try { return debugPort(); } catch { return defaultPort(); } };
+async function findTab(match, port) {
   let tabs;
   try { tabs = await devtools('/json/list', {}, port); } catch { return null; }
   for (const tab of Array.isArray(tabs) ? tabs : []) {
     if (tab.type !== 'page' || typeof tab.url !== 'string') continue;
-    try { if (FLP.test(new URL(tab.url).pathname)) { fromLaunchpad(tab.url); return tab.url; } } catch { /* kein Launchpad */ }
+    try { if (match(new URL(tab.url))) return tab.url; } catch { /* kein Treffer */ }
   }
   return null;
 }
+const findLaunchpad = (port = edgePort()) => findTab(url => FLP.test(url.pathname) && !!fromLaunchpad(url.href), port);
+// angemeldete SuccessFactors-Seite bzw. Anmeldeadresse mit eindeutiger Company ID (company=…)
+const findSuccessFactors = (port = edgePort()) => findTab(url => !!fromSuccessFactors(url.href), port);
 
 async function devtools(pathname, options = {}, port = debugPort()) {
   const r = await fetch(`http://127.0.0.1:${port}${pathname}`, { ...options, signal: AbortSignal.timeout(2000) });
@@ -139,8 +169,8 @@ function send(wsUrl, method, params = {}) {
     ws.onerror = () => { clearTimeout(t); reject(new Error('DevTools-Verbindung fehlgeschlagen')); };
   });
 }
-async function cdp(method, params) {
-  return send((await devtools('/json/version')).webSocketDebuggerUrl, method, params);
+async function cdp(method, params, port = debugPort()) {
+  return send((await devtools('/json/version', {}, port)).webSocketDebuggerUrl, method, params);
 }
 
 // Tabs des Edge-Fensters
@@ -185,16 +215,17 @@ async function request(service, resource, { method = 'GET', headers = {}, body }
     headers: { Accept: 'application/json', 'sap-client': client, ...headers, Cookie: cookieHeader() },
   });
   keepCookies(res);
-  if (res.status >= 300 && res.status < 400 || res.status === 401 || res.status === 403 && !headers['X-CSRF-Token'])
-    throw new SessionError(`SAP-Sitzung abgelaufen (${res.status}) – im Edge-Fenster am Launchpad anmelden.`);
+  if (res.status >= 300 && res.status < 400 || res.status === 401) throw new SessionError();
+  if (res.status === 403 && !headers['X-CSRF-Token']) throw new ServiceError('SAP-Service', 403);
   return res;
 }
 
-// Sitzung prüfen: Dienst-Dokument des OData-Dienstes
+// Sitzung prüfen: Dienst-Dokument des OData-Dienstes. Ein fehlender Dienst ist kein Anmeldeproblem.
 async function check() {
   await loadCookies();
   try {
     const r = await request(config().timesheetService, '');
+    if (r.status === 404) throw new ServiceError('Zeiterfassungs-Service', 404);
     return r.status === 200 ? 'ok' : 'expired';
   } catch (e) { if (e instanceof SessionError) return 'expired'; throw e; }
 }
@@ -207,9 +238,8 @@ async function state() {
 // Für die anderen Skripte: Edge sicherstellen, Sitzung prüfen, einmal still erneuern
 async function connect() {
   await ensureEdge();
-  const LOGIN = 'Keine SAP-Sitzung – bitte im Edge-Fenster (Tab mit dem Launchpad bzw. der Microsoft-Anmeldung) anmelden und dann erneut versuchen.';
   if (await check() === 'ok') return true;
-  if (await state() === 'login') throw new SessionError(LOGIN);
+  if (await state() === 'login') throw new SessionError();
   await openLaunchpad();
   for (let i = 0; i < 20; i++) {
     await sleep(1500);
@@ -217,7 +247,30 @@ async function connect() {
     if (s === 'ok') return true;
     if (s === 'login') break;
   }
-  throw new SessionError(LOGIN);
+  throw new SessionError();
+}
+
+// Nur lesende Sitzung für die Ermittlung (tools/sap-discover.js), noch ohne vollständige Konfiguration:
+// Cookies des Launchpad-Hosts aus dem YATS-Edge, GET auf Pfade dieses Ursprungs, Mandant angehängt.
+async function session({ origin, client }, port = edgePort()) {
+  let tabs, cookies;
+  try {
+    tabs = (await devtools('/json/list', {}, port)).filter(t => t.type === 'page').map(t => t.url);
+    ({ cookies } = await cdp('Storage.getCookies', {}, port));
+  } catch {
+    throw Object.assign(Error(`YATS-Edge nicht erreichbar (DevTools-Port ${port}). YATS mit start.cmd öffnen und erneut versuchen.`),
+      { status: 503 });
+  }
+  const own = new Map(forHost(cookies, new URL(origin).hostname).map(c => [c.name, c.value]));
+  async function get(pathname, accept = 'application/json') {
+    const url = new URL(pathname, origin);
+    if (url.origin !== origin || !pathname.startsWith('/')) throw Error('Ungültiger SAP-Pfad.');
+    if (!url.searchParams.has('sap-client')) url.searchParams.set('sap-client', client);
+    const res = await fetch(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(30000),
+      headers: { Accept: accept, Cookie: [...own].map(([k, v]) => `${k}=${v}`).join('; ') } });
+    return { status: res.status, text: res.status === 200 ? await res.text() : '' };
+  }
+  return { get, tabs, cookies: host => forHost(cookies, host) };
 }
 
 // GET als JSON (OData V2: .d)
@@ -282,7 +335,7 @@ async function closeEdge() {
 }
 
 module.exports = { PROFILE, defaultPort, NO_PORT, profileRunning, fromLaunchpad, findLaunchpad, config, connect, get, batch, parseBatch, request, running, edgeArgs, closeEdge, forHost, SessionError,
-  ensureEdge, devtools, send, cdp, pages, debugPort };
+  ServiceError, LOGIN, KINDS, session, edgePort, ensureEdge, devtools, send, cdp, pages, debugPort, fromSuccessFactors, findSuccessFactors };
 
 if (require.main === module) {
   (async () => {

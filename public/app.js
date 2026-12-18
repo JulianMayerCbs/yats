@@ -306,7 +306,7 @@ function recentTargets() {
   const from = iso(since);
   const last = new Map();
   for (const e of state.entries) {
-    if (!state.byKey.has(e.target) || e.absence > 0 || e.target.endsWith('|' + ui.partTimeRole)) continue;
+    if (!state.byKey.has(e.target) || e.absence > 0 || ui.partTimeRole && e.target.endsWith('|' + ui.partTimeRole)) continue;
     const used = [e.date, e.source === 'lokal' ? (e.created || '').slice(0, 10) : ''].sort().pop();
     if (used < from) continue;
     const cur = last.get(e.target);

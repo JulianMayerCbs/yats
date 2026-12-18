@@ -13,13 +13,14 @@
     <label for="dir">Absoluter Ordnerpfad</label>
     <input id="dir" required autocomplete="off">
     <button type="button" id="choose">Ordner auswählen …</button>
-    <h2>SAP einrichten (optional)</h2>
-    <p>Nur für einen neuen Ordner: den Abschnitt „sap“ aus der internen JSON-Vorlage einfügen. Keine Zugangsdaten. Ohne Vorlage leer lassen und später die externe config.json bearbeiten.</p>
-    <label for="sap">SAP-Einstellungen als JSON</label>
-    <textarea id="sap" rows="9" spellcheck="false" autocomplete="off"></textarea>
+    <h2>Verknüpfung</h2>
+    <label class="check"><input type="checkbox" id="startMenu" checked> Verknüpfung im Startmenü</label>
+    <label class="check"><input type="checkbox" id="desktop" checked> Verknüpfung auf dem Desktop</label>
+    <p>SAP richtest du danach in YATS mit „SAP initialisieren …“ ein.</p>
     <button class="primary" id="save" disabled>Einrichtung speichern</button>
   </form>
   <p role="status" id="message"></p>
+  <button class="primary" id="open" hidden>YATS öffnen</button>
 </main>
 <script src="setup.js"></script>
 </body>

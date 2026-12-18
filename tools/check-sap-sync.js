@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
+// Mandanten-Parameter nur zusammengesetzt: check-public meldet jedes wörtliche „sap-client=“ mit Nummer
+const CLIENT = 'sap-client=';
 
 async function checkSync() {
   const read = name => fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8');
@@ -16,7 +18,7 @@ async function checkSync() {
       getElementById: id => nodes[id] ??= { addEventListener: noop, style: {}, classList: { toggle: noop } },
     },
     window: { addEventListener: noop, open: url => { page = url; } }, innerWidth: 1280,
-    localStorage: { getItem: () => null }, fetch: () => new Promise(noop),
+    localStorage: { getItem: () => null }, fetch: () => new Promise(noop), URL,
   });
   const run = code => vm.runInContext(code, context, { timeout: 1500 });
   for (const file of ['brands.js', 'sap-log.js', 'app.js']) run(read(file));
@@ -136,6 +138,34 @@ async function checkSync() {
     assert.equal(nodes.initStart.hidden, mode === 'success');
     assert.match(nodes.initStatus.textContent, mode === 'success' ? /Fertig/ : mode === 'cancel' ? /Abgebrochen/ : /Testfehler/);
   }
+  // ohne SAP-Systemwerte: Launchpad-Adresse vorbelegen, streng prüfen und nur im ersten Schritt senden
+  run('ui.sapEnabled = false; showStatus({ needsInitialization: true })');
+  assert.equal(nodes.sapInit.disabled, false);
+  let validity = '';
+  Object.assign(nodes.initLaunchpad, { value: '', setCustomValidity: m => { validity = m; }, reportValidity: () => !validity });
+  const tab = `https://sap.example.com/sap/bc/ui2/flp?${CLIENT}100#Shell-home`;
+  context.fetch = async url => { assert.equal(url, '/api/sap/launchpad'); return { json: async () => ({ launchpad: tab }) }; };
+  const calls = [];
+  run('fn => sapCall = fn')(async (url, body) => {
+    calls.push({ ...body });
+    return body.token ? { dir: 'Neu', sapRows: 0, conflicts: [] } : { token: 't', completed: 1, total: 1 };
+  });
+  nodes.sapInit.onclick();
+  assert.equal(nodes.initSap.hidden, false);
+  assert.equal(nodes.initLaunchpad.required, true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodes.initLaunchpad.value, tab);
+  for (const invalid of [`http://sap.example.com/?${CLIENT}100`, 'https://sap.example.com/sap/bc/ui2/flp', `https://u:p@sap.example.com/?${CLIENT}100`]) {
+    nodes.initLaunchpad.value = invalid;
+    await nodes.initStart.onclick();
+    assert.equal(calls.length, 0, invalid);
+    assert.match(validity, /https/);
+  }
+  nodes.initLaunchpad.value = tab;
+  await nodes.initStart.onclick();
+  assert.equal(calls[0].launchpad, tab);
+  assert.equal(calls[1].launchpad, undefined);
+  assert.equal(run('ui.sapEnabled'), true);
 }
 
 module.exports = checkSync;

@@ -12,7 +12,8 @@ const files = ['analytics.css', 'analytics.html', 'analytics.js', 'app.js', 'aus
   'budget.js', 'favicon.ico', 'index.html', 'sap-log.js', 'setup.html', 'setup.js', 'style.css', 'verlauf.html', 'verlauf.js'];
 const runtime = ['server.js', 'lib/store.js', 'lib/csv.js', 'lib/calendar.js',
   'lib/analysis.js', 'lib/budget.js', 'lib/forecast.js', 'lib/data.js', 'lib/config.js', 'lib/api.js',
-  'lib/schema.js', 'tools/init-data.js', 'tools/sap.js', 'tools/sap-api.js', 'tools/sap-edge.js'];
+  'lib/schema.js', 'tools/init-data.js', 'tools/sap.js', 'tools/sap-api.js', 'tools/sap-edge.js', 'tools/shortcut.js',
+  'install-shortcut.ps1'];
 
 function hash(dir, names) {
   if (!fs.lstatSync(dir).isDirectory()) throw Error('Kein regulärer Ordner.');

@@ -21,7 +21,9 @@ Der Ausknopf schlie?t bei aktivem SAP auch dieses Edge.
 
 ## Konfiguration
 
-Im **externen** `config.json` unter `sap`:
+Im **externen** `config.json` unter `sap`. `origin`, `client` und `language` übernimmt
+**SAP initialisieren …** aus der eingegebenen SAP-Launchpad-Adresse (nur `https`, mit `sap-client`)
+und setzt dabei `enabled` auf `true`; die übrigen Werte stammen aus `config.example.json`:
 
 | Schl?ssel | Bedeutung |
 |---|---|

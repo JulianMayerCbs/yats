@@ -53,6 +53,31 @@ function debugPort(settings = require('../lib/data').settings) {
   return port;
 }
 
+// Systemwerte aus der Launchpad-Adresse (Browser-Adresszeile): Ursprung, Mandant und Sprache.
+// Nur https ohne Zugangsdaten; sap-client ist Pflicht, sap-language optional (Vorgabe aus config.example.json).
+function fromLaunchpad(address) {
+  const invalid = Error('SAP-Launchpad-Adresse ungültig: die vollständige https-Adresse mit sap-client aus der Adresszeile kopieren.');
+  let url;
+  try { url = new URL(String(address ?? '').trim()); } catch { throw invalid; }
+  const client = url.searchParams.get('sap-client');
+  const language = url.searchParams.get('sap-language') ?? require('../config.example.json').sap.language;
+  if (url.protocol !== 'https:' || url.username || url.password || !/^\d{3}$/.test(client || '') || !/^[A-Z]{2}$/i.test(language))
+    throw invalid;
+  return { origin: url.origin, client, language: language.toUpperCase() };
+}
+
+// Vorbelegung: offener Tab im YATS-Edge, der nach SAP Fiori Launchpad aussieht. Ohne Edge oder Treffer: null.
+const FLP = /\/sap\/bc\/ui2\/flp\b|\/FioriLaunchpad\.html\b|\/sap\/bc\/ui5_ui5\/ui2\/ushell\//i;
+async function findLaunchpad(port = (() => { try { return debugPort(); } catch { return defaultPort(); } })()) {
+  let tabs;
+  try { tabs = await devtools('/json/list', {}, port); } catch { return null; }
+  for (const tab of Array.isArray(tabs) ? tabs : []) {
+    if (tab.type !== 'page' || typeof tab.url !== 'string') continue;
+    try { if (FLP.test(new URL(tab.url).pathname)) { fromLaunchpad(tab.url); return tab.url; } } catch { /* kein Launchpad */ }
+  }
+  return null;
+}
+
 async function devtools(pathname, options = {}, port = debugPort()) {
   const r = await fetch(`http://127.0.0.1:${port}${pathname}`, { ...options, signal: AbortSignal.timeout(2000) });
   return r.json();
@@ -256,7 +281,7 @@ async function closeEdge() {
   return true;
 }
 
-module.exports = { PROFILE, defaultPort, NO_PORT, profileRunning, config, connect, get, batch, parseBatch, request, running, edgeArgs, closeEdge, forHost, SessionError,
+module.exports = { PROFILE, defaultPort, NO_PORT, profileRunning, fromLaunchpad, findLaunchpad, config, connect, get, batch, parseBatch, request, running, edgeArgs, closeEdge, forHost, SessionError,
   ensureEdge, devtools, send, cdp, pages, debugPort };
 
 if (require.main === module) {

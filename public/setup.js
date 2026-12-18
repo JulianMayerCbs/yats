@@ -25,14 +25,16 @@ $('setup').onsubmit = async event => {
   event.preventDefault();
   $('save').disabled = true;
   try {
-    const text = $('sap').value.trim();
-    const config = text ? JSON.parse(text) : null;
-    if (text && (!config || typeof config !== 'object')) throw Error('SAP-Objekt erwartet.');
-    await request('', { dir: $('dir').value.trim(), sap: config?.sap ?? config });
-    $('sap').value = '';
-    location.replace('/');
+    const result = await request('', { dir: $('dir').value.trim(), startMenu: $('startMenu').checked, desktop: $('desktop').checked });
+    $('setup').hidden = true;
+    $('message').textContent = ['Einrichtung gespeichert.',
+      result.shortcuts.length ? `Verknüpfung angelegt: ${result.shortcuts.join(', ')}.` : '',
+      result.warning || '', result.shortcuts.includes('Startmenü') ? result.hint + '.' : ''].filter(Boolean).join(' ');
+    $('open').hidden = false;
+    $('open').focus();
   } catch (err) {
-    $('message').textContent = err instanceof SyntaxError ? 'Ungültiges JSON. Bitte Vorlage prüfen.' : err.message;
+    $('message').textContent = err.message;
     $('save').disabled = false;
   }
 };
+$('open').onclick = () => location.replace('/');

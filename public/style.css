@@ -22,6 +22,8 @@ body { background: var(--bg); color: var(--text); display: flex; flex-direction:
 .setup { width: min(640px, 100%); margin: auto; padding: 24px; overflow: auto; line-height: 1.5; }
 .setup input, .setup textarea { display: block; width: 100%; margin: 6px 0 14px; padding: 8px; color: #222; }
 .setup h2 { margin-top: 20px; font-size: 18px; }
+.setup label.check { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.setup label.check input { display: inline; width: auto; margin: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button {
   background: var(--panel); border: 1px solid var(--border-strong); border-radius: 6px;

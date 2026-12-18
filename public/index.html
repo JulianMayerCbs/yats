@@ -115,6 +115,12 @@
   <div id="toast" class="toast"></div>
   <dialog id="initDialog" class="sap-dlg" aria-labelledby="initTitle">
     <h3 id="initTitle">SAP initialisieren</h3>
+    <div id="initSap" hidden>
+      <label for="initLaunchpad">SAP-Launchpad-Adresse</label>
+      <input id="initLaunchpad" type="url" spellcheck="false" autocomplete="off" aria-describedby="initSapHint"
+        placeholder="https://sap.example.com/sap/bc/ui2/flp?sap-client=…">
+      <div id="initSapHint" class="muted">Das SAP-Launchpad im YATS-Edge anmelden und die Adresse aus der Adresszeile kopieren: https, mit sap-client. Keine Zugangsdaten.</div>
+    </div>
     <label for="initDir">Datenordner (absoluter Pfad)</label>
     <input id="initDir" required autocomplete="off" aria-describedby="initHint">
     <div id="initHint" class="muted"></div>

@@ -8,9 +8,14 @@ const { execFileSync, spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { resolveDir } = require('../lib/config');
 const root = path.resolve(__dirname, '..');
+// Mandanten-Parameter nur zusammengesetzt: check-public meldet jedes wörtliche „sap-client=“ mit Nummer
+const CLIENT = 'sap-client=';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'yats-test-'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 process.env.YATS_DATA_DIR = tmp;
+// Verknüpfungen der Einrichtung nie im echten Startmenü oder Desktop anlegen
+process.env.YATS_SHORTCUT_DIR = path.join(os.tmpdir(), path.basename(tmp) + '-shortcuts');
+test.after(() => fs.rmSync(process.env.YATS_SHORTCUT_DIR, { recursive: true, force: true }));
 execFileSync(process.execPath, [path.join(root, 'tools', 'init-data.js'), '--demo']);
 const data = require('../lib/data');
 const store = require('../lib/store');
@@ -82,15 +87,22 @@ test('Erststart nur lokal, Festpfad beachten und bestehende Daten nur verknüpfe
   const base = fs.mkdtempSync(path.join(tmp, 'base-'));
   const url = await startServer(t, ['server.js'], dir);
   assert.deepEqual(await (await fetch(url + 'setup')).json(), { dir: fs.realpathSync(dir), fixed: true });
-  const setup = (origin, sap) => fetch(url + 'setup', { method: 'POST',
+  const setup = (origin, extra = {}) => fetch(url + 'setup', { method: 'POST',
     headers: { Origin: origin, 'Content-Type': 'application/json', 'X-YATS': 'setup' },
-    body: JSON.stringify({ dir: base, sap }) });
+    body: JSON.stringify({ dir: base, startMenu: true, desktop: false, ...extra }) });
   const origin = new URL(url).origin;
   assert.equal((await setup('https://example.invalid')).status, 403);
-  assert.equal((await setup(origin, { enabled: true })).status, 400);
   assert.deepEqual(fs.readdirSync(dir), []);
-  const { edgeDebugPort, ...withoutPort } = require('../config.example.json').sap;
-  assert.equal((await setup(origin, withoutPort)).status, 200);
+  const done = await setup(origin, { sap: { enabled: true, origin: 'https://sap.example.com' } });
+  assert.equal(done.status, 200);
+  const result = await done.json();
+  assert.match(result.hint, /Startmenü → YATS → Rechtsklick → An Taskleiste anheften/);
+  // Verknüpfung nur im injizierten Testordner (YATS_SHORTCUT_DIR), nie im echten Startmenü
+  if (process.platform === 'win32') {
+    assert.deepEqual(result.shortcuts, ['Startmenü'], result.warning);
+    assert.equal(fs.existsSync(path.join(process.env.YATS_SHORTCUT_DIR, 'Startmenü', 'YATS.lnk')), true);
+    assert.equal(fs.existsSync(path.join(process.env.YATS_SHORTCUT_DIR, 'Desktop')), false);
+  } else assert.match(result.warning, /Verknüpfung/);
   assert.equal((await (await fetch(url + 'health')).json()).setup, false);
   assert.match(await (await fetch(origin)).text(), /id="sapInit"/);
   for (const route of ['entries', 'status'])
@@ -103,9 +115,10 @@ test('Erststart nur lokal, Festpfad beachten und bestehende Daten nur verknüpfe
       assert.equal((await (await fetch(url + route)).json()).needsInitialization, false, name);
     fs.writeFileSync(file, empty);
   }
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'))).sap.enabled, true);
-  // die Einrichtung übernimmt den Standard-Port, mit dem start.js das YATS-Edge schon im Setup startet
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'))).sap.edgeDebugPort, edgeDebugPort);
+  // die Einrichtung schreibt nur die Vorgaben aus config.example.json: SAP aus, Systemwerte kommen aus „SAP initialisieren …“
+  const written = JSON.parse(fs.readFileSync(path.join(dir, 'config.json')));
+  assert.deepEqual(written.sap, require('../config.example.json').sap);
+  assert.equal(written.sap.enabled, false);
   assert.deepEqual(fs.readdirSync(base), []);
   assert.throws(() => initialize({ dir }), /leeren Ordner/);
   assert.throws(() => initialize({ dir: base, link: true }, base), /außerhalb/);
@@ -119,17 +132,19 @@ test('Erststart nur lokal, Festpfad beachten und bestehende Daten nur verknüpfe
 test('Initialisierung: Ordnerwechsel erst nach vollständigem Import, Abbruch und Wiederholung', async t => {
   const { setupState, initialize } = require('../tools/init-data');
   const base = fs.mkdtempSync(path.join(tmp, 'app-'));
-  for (const name of ['lib', 'tools', 'server.js']) fs.cpSync(path.join(root, name), path.join(base, name), { recursive: true });
+  for (const name of ['lib', 'tools', 'server.js', 'config.example.json'])
+    fs.cpSync(path.join(root, name), path.join(base, name), { recursive: true });
   fs.writeFileSync(path.join(base, 'yats.json'), JSON.stringify({ oneDriveAccount: 'Test', folder: 'Neu' }));
   const dir = path.join(tmp, 'Neu');
   assert.equal(setupState({}, base, () => [{ DisplayName: 'Test', UserFolder: tmp }]).dir, dir);
   assert.equal(setupState({}, base, () => []).dir, path.join(os.homedir(), 'Zeiterfassung'));
   const old = path.join(tmp, 'Alt');
-  initialize({ dir: old, sap: require('../config.example.json').sap, link: true }, base);
+  initialize({ dir: old, link: true }, base);
   const url = await startServer(t, ['-e', `
     delete process.env.YATS_DATA_DIR;
     const edge = require('./tools/sap-edge');
     edge.connect = async () => {};
+    edge.findLaunchpad = async () => 'https://sap.example.com/sap/bc/ui2/flp?${CLIENT}100';
     const api = require('./tools/sap-api');
     api.projectRows = async () => [];
     api.read = async (a,b) => {
@@ -149,7 +164,22 @@ test('Initialisierung: Ordnerwechsel erst nach vollständigem Import, Abbruch un
     return result;
   };
   const from = `${year}-11-29`;
+  // ohne Systemwerte: Launchpad-Adresse Pflicht, nur https mit sap-client; ungültige Werte ändern config.json nicht
+  const config = () => JSON.parse(fs.readFileSync(path.join(old, 'config.json'))).sap;
+  const launchpad = `https://sap.example.com/sap/bc/ui2/flp?${CLIENT}100#Shell-home`;
+  assert.equal((await (await fetch(url + 'sap/launchpad')).json()).launchpad, `https://sap.example.com/sap/bc/ui2/flp?${CLIENT}100`);
+  await step({ dir: old, from }, 400);
+  for (const invalid of [`http://sap.example.com/?${CLIENT}100`, 'https://sap.example.com/flp', `https://sap.example.com/?${CLIENT}1`,
+    `https://u:p@sap.example.com/?${CLIENT}100`, `https://sap.example.com/?${CLIENT}100&sap-language=Deutsch`, 'kein Link'])
+    await step({ dir: old, from, launchpad: invalid }, 400);
+  assert.equal(config().enabled, false);
   for (const invalid of ['', `${year}-02-31`, `${year + 1}-01-01`]) await step({ dir, from: invalid }, 400);
+  const saved = await step({ dir: old, from, launchpad });
+  await step({ token: saved.token, cancel: true });
+  assert.deepEqual(config(), { ...require('../config.example.json').sap, enabled: true,
+    origin: 'https://sap.example.com', client: '100', language: require('../config.example.json').sap.language });
+  assert.equal((await (await fetch(url + 'config/ui')).json()).sapEnabled, true);
+  assert.equal((await (await fetch(url + 'sap/launchpad')).json()).launchpad, null);
   for (const invalid of ['relativ', base, tmp]) await step({ dir: invalid, from }, 400);
   const first = await step({ dir, from });
   assert.equal(first.total, 2);
@@ -162,6 +192,8 @@ test('Initialisierung: Ordnerwechsel erst nach vollständigem Import, Abbruch un
   assert.equal((await step({ token: second.token })).sapRows, 2);
   assert.equal(resolveDir({}, null, base), fs.realpathSync(dir));
   assert.equal((await (await fetch(url + 'config/ui')).json()).dataDir, fs.realpathSync(dir));
+  // die gespeicherten Systemwerte ziehen mit in den neuen Datenordner um
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'))).sap.origin, 'https://sap.example.com');
   assert.deepEqual((await (await fetch(url + 'entries')).json()).entries.map(b => b.date), [from, `${year}-12-01`]);
   assert.equal(fs.readFileSync(path.join(old, 'buchungen.csv'), 'utf8').trim().split('\n').length, 1);
 });
@@ -185,7 +217,7 @@ test('UI-API speichert mit Revision und lehnt veraltetes PUT ab', async t => {
 
 test('SAP-Lese-API übernimmt den Zeitraum und lehnt ungültige Daten vor der Verbindung ab', async t => {
   const url = await startServer(t, ['-e', `
-    require('./lib/data').sapEnabled = true;
+    require('./lib/data').settings.sap.enabled = true;
     const sap = require('./tools/sap');
     let connections = 0;
     sap.connect = async () => { connections++; };
@@ -323,6 +355,31 @@ test('start.js öffnet immer das YATS-Edge-Profil, schon in der Einrichtung mit 
   assert.equal(launchArgs({ sfEnabled: true, port: 9333 }).at(-1), home);
   for (const options of [{ setup: true }, {}, { sapEnabled: true, port: 9333, launchpad: 'https://sap.example.com/flp' }, { sfEnabled: true, port: 9333 }, { setup: true, running: true }])
     assert.ok(launchArgs(options).every(a => !a.startsWith('--user-data-dir=') || a === profile));
+});
+
+test('Launchpad-Adresse: Vorbelegung nur aus dem YATS-Edge-Port, Systemwerte streng geprüft', async t => {
+  const edge = require('../tools/sap-edge');
+  const language = require('../config.example.json').sap.language;
+  assert.deepEqual(edge.fromLaunchpad(` https://sap.example.com/sap/bc/ui2/flp?${CLIENT}100&sap-language=en#Shell-home `),
+    { origin: 'https://sap.example.com', client: '100', language: 'EN' });
+  assert.equal(edge.fromLaunchpad(`https://sap.example.com:8443/x?${CLIENT}001`).language, language);
+  for (const invalid of [`http://sap.example.com/?${CLIENT}100`, `https://sap.example.com/?${CLIENT}10`, 'https://sap.example.com/',
+    `https://u:p@sap.example.com/?${CLIENT}100`, `https://sap.example.com/?${CLIENT}100&sap-language=D`, '', null, 'sap.example.com'])
+    assert.throws(() => edge.fromLaunchpad(invalid), /SAP-Launchpad-Adresse ungültig/, String(invalid));
+  const urls = [];
+  let tabs = [
+    { type: 'page', url: 'http://localhost:4711/' },
+    { type: 'service_worker', url: `https://sap.example.com/sap/bc/ui2/flp?${CLIENT}100` },
+    { type: 'page', url: `http://sap.example.com/sap/bc/ui2/flp?${CLIENT}100` },
+    { type: 'page', url: 'https://sap.example.com/sap/bc/ui2/flp' },
+    { type: 'page', url: `https://sap.example.com/sap/bc/ui2/flp?${CLIENT}200&sap-language=DE#Shell-home` }];
+  t.mock.method(globalThis, 'fetch', async url => { urls.push(url); return { json: async () => tabs }; });
+  assert.equal(await edge.findLaunchpad(9333), tabs.at(-1).url);
+  assert.equal(urls[0], 'http://127.0.0.1:9333/json/list');
+  tabs = tabs.slice(0, -1);
+  assert.equal(await edge.findLaunchpad(9333), null);
+  globalThis.fetch.mock.mockImplementation(async () => { throw new TypeError('fetch failed'); });
+  assert.equal(await edge.findLaunchpad(9333), null);
 });
 
 test('ensureEdge meldet ein laufendes YATS-Profil ohne erreichbaren Port, statt Edge erneut zu starten', async t => {

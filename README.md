@@ -14,16 +14,23 @@ ist nur bis Mittwoch bebucht. Alle Buchungen sind lokal und enthalten keine SAP-
    Checkouts auswählen oder den absoluten Pfad eingeben. Der letzte Unterordner darf
    fehlen. Einen vollständigen YATS-Ordner ohne neue SAP-Einstellungen verknüpfen.
    Bei einem fehlerhaften expliziten Pfad diesen zuerst korrigieren.
-2. Für einen neuen Ordner optional das `sap`-Objekt der **internen** JSON-Vorlage einfügen.
-   Die Werte aus `config.example.json` sind nur Beispiele. Keine Passwörter oder Sitzungsdaten
-   eingeben. Ohne Vorlage bleibt SAP aus; später in der externen `config.json` die
-   [SAP-Werte](docs/sap-sync.md) ergänzen und `enabled` auf `true` setzen.
-3. Speichern legt fünf leere CSV-Dateien und `config.json` nur im leeren Ordner an.
-   Die ignorierte `yats.local.json` enthält nur den Pfad, sofern nicht bereits vorgegeben.
-   Danach öffnet sich direkt der Kalender. Solange **weder Buchungen noch Projekte**
-   vorhanden sind, zeigt YATS nur **SAP initialisieren …**. Ohne SAP-Konfiguration oder
-   im Lesemodus ist die jeweilige Aktion deaktiviert.
-4. **SAP initialisieren …** wählen. Den vorgeschlagenen Datenordner prüfen und das
+2. Unter **Verknüpfung** sind „Verknüpfung im Startmenü“ und „Verknüpfung auf dem Desktop“
+   vorausgewählt. YATS legt danach den Eintrag „YATS“ mit derselben Logik wie
+   `install-shortcut.ps1` an; ein Fehler dabei ist nur ein Hinweis. Die Taskleiste lässt sich
+   unter Windows nicht automatisch anheften: Startmenü → YATS → Rechtsklick → An Taskleiste anheften.
+3. Speichern legt fünf leere CSV-Dateien und `config.json` aus den Vorgaben von
+   `config.example.json` nur im leeren Ordner an; SAP bleibt dabei aus, Systemwerte fragt
+   die Einrichtung nicht ab. Die ignorierte `yats.local.json` enthält nur den Pfad, sofern
+   nicht bereits vorgegeben. „YATS öffnen“ zeigt den Kalender. Solange **weder Buchungen noch Projekte**
+   vorhanden sind, zeigt YATS nur **SAP initialisieren …**. Im Lesemodus ist die Aktion deaktiviert.
+4. **SAP initialisieren …** wählen. Fehlen noch die SAP-Systemwerte, verlangt der Dialog die
+   **SAP-Launchpad-Adresse**: im YATS-Edge am Launchpad anmelden und die Adresse aus der
+   Adresszeile kopieren (nur `https`, mit `sap-client`, z. B.
+   `https://<SAP-Host>/sap/bc/ui2/flp?sap-client=…&sap-language=DE`). Ist dort schon ein
+   Launchpad-Tab offen, ist das Feld vorbelegt. Ursprung, Mandant und Sprache (Vorgabe aus
+   `config.example.json`) speichert YATS beim Start des Laufs in die `config.json` des
+   Datenordners und aktiviert SAP; die übrigen Werte bleiben die Vorgaben. Keine Zugangsdaten eingeben.
+   Den vorgeschlagenen Datenordner prüfen und das
    Startdatum festlegen (Vorgabe: 1. Januar des aktuellen Jahres). „Zeitraum einlesen“
    liest ab diesem Tag bis einschließlich 31. Dezember des aktuellen Jahres, auch über
    mehrere Jahre. Die angezeigte Kalenderwoche spielt keine Rolle.
@@ -60,8 +67,9 @@ es, schon ersetzte Dateien zurückzusetzen. Das schützt nicht vor einem Systema
    Kontospezifische Einstellungen intern beziehen. `adminProject`, `travelKeywords` und `brands`
    (Suchtext und vier Hex-Farben) lokal pflegen, danach neu starten.
 4. `start.cmd` öffnet Edge immer mit einem separaten lokalen YATS-Profil, auch schon für die Einrichtung; bei aktivem SAP zusätzlich das Launchpad zur eigenen Anmeldung.
-   Alternativ `node server.js` und <http://localhost:4711/> öffnen. Für die Taskleiste optional
-   `.\install-shortcut.ps1` ausführen und den Startmenü-Eintrag anheften.
+   Alternativ `node server.js` und <http://localhost:4711/> öffnen. Verknüpfungen nachträglich mit
+   `.\install-shortcut.ps1` (ohne Schalter Startmenü und Desktop, sonst `-StartMenu` bzw. `-Desktop`)
+   anlegen und den Startmenü-Eintrag per Rechtsklick an die Taskleiste anheften.
 
 ## Arbeiten
 

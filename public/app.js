@@ -162,9 +162,10 @@ function showStatus(r) {
   $('sapSync').hidden = !!r.demo || r.needsInitialization;
   $('sapInit').hidden = !!r.demo || !r.needsInitialization;
   const hint = r.readOnly ? 'Nur Lesen' : !ui.sapEnabled ? 'SAP in der externen config.json einrichten und YATS neu starten.' : '';
-  $('sapInit').disabled = !!hint;
+  // ohne SAP-Systemwerte erfasst der Initialisierungsdialog die Launchpad-Adresse
+  $('sapInit').disabled = !!r.readOnly;
   $('sapSync').disabled = !!hint || !!$('sapBusy').open;
-  $('sapInit').title = hint || initTitle;
+  $('sapInit').title = r.readOnly ? 'Nur Lesen' : initTitle;
   $('sapSync').title = hint || syncTitle;
   $('sfSync').hidden = !!r.demo || !ui.sfEnabled;
   $('sfSync').disabled = !!r.readOnly || !!$('sapBusy').open;
@@ -1298,12 +1299,30 @@ async function sapCall(path, body = {}) {
   if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
   return j;
 }
+// gleiche Regeln wie tools/sap-edge.js fromLaunchpad: nur https ohne Zugangsdaten, dreistelliger sap-client
+function launchpadError(value) {
+  try {
+    const url = new URL(value.trim());
+    const language = url.searchParams.get('sap-language');
+    if (url.protocol === 'https:' && !url.username && !url.password && /^\d{3}$/.test(url.searchParams.get('sap-client') || '') &&
+        (language === null || /^[A-Z]{2}$/i.test(language))) return '';
+  } catch { /* ungültig */ }
+  return 'Vollständige https-Adresse des SAP-Launchpads mit sap-client aus der Adresszeile kopieren.';
+}
 $('sapInit').onclick = () => {
   const year = new Date().getFullYear();
   const dir = $('initDir'), from = $('initFrom');
   const dialog = $('initDialog'), start = $('initStart'), cancel = $('initCancel');
   const status = $('initStatus'), progress = $('initProgress');
+  const launchpad = $('initLaunchpad'), needsSap = !ui.sapEnabled;
   let running = false, stop = false;
+  $('initSap').hidden = !needsSap;
+  launchpad.required = needsSap;
+  launchpad.disabled = false;
+  if (needsSap) launchpad.setCustomValidity('');
+  // Vorbelegung aus einem offenen Launchpad-Tab im YATS-Edge; ohne Treffer bleibt das Feld leer
+  if (needsSap && !launchpad.value) fetch('/api/sap/launchpad').then(r => r.json())
+    .then(j => { if (j.launchpad && !launchpad.value) launchpad.value = j.launchpad; }).catch(() => {});
   dir.value = ui.dataDir;
   dir.readOnly = !!ui.fixedDir;
   $('initHint').textContent = ui.fixedDir ? 'Durch YATS_DATA_DIR vorgegeben.' :
@@ -1327,8 +1346,9 @@ $('sapInit').onclick = () => {
     if (running) { event.preventDefault(); if (!cancel.disabled) cancel.onclick(); }
   };
   start.onclick = async () => {
-    if (running || !dir.reportValidity() || !from.reportValidity()) return;
-    running = dir.disabled = from.disabled = true;
+    if (needsSap) launchpad.setCustomValidity(launchpadError(launchpad.value));
+    if (running || (needsSap && !launchpad.reportValidity()) || !dir.reportValidity() || !from.reportValidity()) return;
+    running = dir.disabled = from.disabled = launchpad.disabled = true;
     stop = false;
     progress.value = 0;
     $('initConflicts').textContent = '';
@@ -1344,7 +1364,10 @@ $('sapInit').onclick = () => {
       progress.max = (year - Number(next.slice(0, 4))) * 12 + 13 - Number(next.slice(5, 7));
       while (next && !stop) {
         status.textContent = `${next.slice(5, 7)}/${next.slice(0, 4)} wird geladen (${completed + 1}/${progress.max}) …`;
-        const part = await step(token ? { token } : { dir: dir.value.trim(), from: from.value });
+        const part = await step(token ? { token } : { dir: dir.value.trim(), from: from.value,
+          ...(needsSap && !ui.sapEnabled ? { launchpad: launchpad.value.trim() } : {}) });
+        // der Server hat die Systemwerte gespeichert und SAP aktiviert
+        if (needsSap) ui.sapEnabled = true;
         token = part.token;
         next = part.next;
         progress.max = part.total;
@@ -1374,7 +1397,7 @@ $('sapInit').onclick = () => {
     } finally {
       running = cancel.disabled = false;
       if (!success && !saveError && !$('sapInit').disabled) {
-        dir.disabled = from.disabled = false;
+        dir.disabled = from.disabled = launchpad.disabled = false;
         start.textContent = 'Zeitraum erneut einlesen';
         start.hidden = false;
       }

@@ -156,7 +156,6 @@ async function change(path, options) {
   return r;
 }
 const initTitle = $('sapInit').title, syncTitle = $('sapSync').title, sfTitle = $('sfSync').title;
-let sfBusy = false;
 function showStatus(r) {
   $('dataWarning').textContent = r.warning || '';
   document.querySelector('.main').inert = r.readOnly;
@@ -168,7 +167,7 @@ function showStatus(r) {
   $('sapInit').title = hint || initTitle;
   $('sapSync').title = hint || syncTitle;
   $('sfSync').hidden = !!r.demo || !ui.sfEnabled;
-  $('sfSync').disabled = !!r.readOnly || sfBusy;
+  $('sfSync').disabled = !!r.readOnly || !!$('sapBusy').open;
   $('sfSync').title = r.readOnly ? 'Nur Lesen' : sfTitle;
 }
 async function fetchEntries(stillCurrent = () => true) {
@@ -1399,23 +1398,38 @@ function sapOutcome(run, sent) {
   return `${confirmed} Zeile(n) übertragen und abgeglichen.`;
 }
 $('sapBusy').addEventListener('cancel', ev => ev.preventDefault());
+// Gemeinsame Busy-Anzeige für SAP-Sync und Rollstunden aus SuccessFactors. Solange sie offen ist, sind beide Knöpfe
+// gesperrt und refreshExternal pausiert.
+function busyRun(title, steps) {
+  const busy = $('sapBusy');
+  $('sapBusyTitle').textContent = title;
+  $('sapBusySteps').innerHTML = steps.map(s => `<li>${esc(s)}</li>`).join('');
+  $('sapDelta').replaceChildren();
+  $('sapSync').disabled = $('sfSync').disabled = true;
+  return {
+    step(index, text) {
+      $('sapBusyText').textContent = text;
+      busy.querySelectorAll('ol li').forEach((item, i) => {
+        if (i === index) item.setAttribute('aria-current', 'step');
+        else item.removeAttribute('aria-current');
+      });
+      if (!busy.open) busy.showModal();
+    },
+    close() {
+      busy.close();
+      $('sapSync').disabled = !!$('sapInit').disabled;
+      $('sfSync').disabled = !!document.querySelector('.main').inert;
+    },
+  };
+}
 $('sapSync').onclick = async () => {
   const btn = $('sapSync');
   if (btn.disabled) return;
-  btn.disabled = true;
   const range = { from: iso(addDays(state.weekStart, -7)), to: iso(addDays(state.weekStart, 6)) };
-  const busy = $('sapBusy');
+  const busy = busyRun('SAP-Sync', ['Laden', 'Prüfen', 'Übertragen']);
+  const step = busy.step;
   const delta = $('sapDelta');
   const run = { started: Date.now(), warning: true, message: 'Lauf nicht abgeschlossen – Ausgang unklar.' };
-  delta.replaceChildren();
-  const step = (index, text) => {
-    $('sapBusyText').textContent = text;
-    busy.querySelectorAll('ol li').forEach((item, i) => {
-      if (i === index) item.setAttribute('aria-current', 'step');
-      else item.removeAttribute('aria-current');
-    });
-    if (!busy.open) busy.showModal();
-  };
   const refresh = async () => { await fetchEntries(); if (!state.entries.some(e => e.id === state.selected)) state.selected = null; render(); };
   try {
     if (savePending) step(0, 'Letzte Änderung wird gespeichert …');
@@ -1468,31 +1482,41 @@ $('sapSync').onclick = async () => {
       run.message += ' Protokoll nicht gespeichert: ' + err.message;
     }
     busy.close();
-    btn.disabled = !!$('sapInit').disabled;
     $('sapHistory').classList.toggle('warning', run.warning);
     toast(run.message + (run.warning ? ' · Details im SAP-Sync-Verlauf' : ''));
   }
 };
 
-// --- FZA (Rollstunden-Zeitkonto) aus SuccessFactors: nur lesen, rollstunden.csv abgleichen ---
+// --- Genehmigte Rollstunden (Zeitkonto) aus SuccessFactors: nur lesen, rollstunden.csv abgleichen ---
+// Tage bis heute mit gearbeiteten Rollstunden („Roll +“), die das Konto noch nicht abdeckt (wie das ✓ im Kalender)
+function rollOpenDays() {
+  const byDate = Map.groupBy(state.entries, e => e.date);
+  return [...byDate].filter(([date, day]) => {
+    const u = utilOf(date, day);
+    return u.free && !u.future && u.roll > 0 && u.approved * 8 < u.roll - 0.01;
+  }).length;
+}
 $('sfSync').onclick = async () => {
-  const btn = $('sfSync');
-  if (btn.disabled) return;
-  btn.disabled = true;
-  sfBusy = true;
-  toast('FZA wird aus SuccessFactors gelesen …');
+  if ($('sfSync').disabled) return;
+  const busy = busyRun('Rollstunden aus SuccessFactors', ['Lesen und prüfen', 'Anzeigen']);
+  let message;
   try {
+    if (savePending) busy.step(0, 'Letzte Änderung wird gespeichert …');
     while (savePending) await new Promise(r => setTimeout(r, 100)); // letzte Änderung erst speichern
     if (saveError) throw new Error(saveError);
+    busy.step(0, 'Genehmigte Rollstunden und Saldo werden aus SuccessFactors gelesen und geprüft …');
     const r = await sapCall('/api/sf/rollstunden');
+    busy.step(1, 'Ansicht wird aktualisiert …');
     await fetchEntries();
     render();
-    toast(`${r.postings} FZA-Buchung(en) aus SuccessFactors übernommen · Saldo ${String(r.balance).replace('.', ',')} Tage`);
+    const open = rollOpenDays();
+    message = `${r.postings} genehmigte Rollstunden-Buchung(en) · Saldo ${String(r.balance).replace('.', ',')} Tage · `
+      + (open ? `${open} Tag(e) mit Rollstunden noch nicht genehmigt` : 'alle gearbeiteten Rollstunden genehmigt');
   } catch (err) {
-    toast('FZA nicht abgeglichen: ' + err.message);
+    message = 'Rollstunden nicht abgeglichen: ' + err.message;
   } finally {
-    sfBusy = false;
-    btn.disabled = document.querySelector('.main').inert;
+    busy.close();
+    toast(message);
   }
 };
 

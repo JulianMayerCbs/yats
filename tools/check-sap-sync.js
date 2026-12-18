@@ -24,7 +24,7 @@ async function checkSync() {
   assert.equal(page, 'verlauf.html');
   assert.match(read(page), /id="back"/);
   assert.doesNotMatch(read('index.html'), /<dialog id="sapLog"/);
-  Object.assign(nodes.sapBusy, { showModal: noop, close: noop, querySelectorAll: () => [] });
+  Object.assign(nodes.sapBusy, { open: false, showModal() { this.open = true; }, close() { this.open = false; }, querySelectorAll: () => [] });
   nodes.sapDelta = { replaceChildren: noop };
   run('render = fetchEntries = toast = () => {}');
   run('ui.sapEnabled = true; showStatus({ needsInitialization: false })');
@@ -43,6 +43,8 @@ async function checkSync() {
     let saved;
     run('fn => sapLogStore = fn')(async record => { saved = structuredClone(record); return 1; });
     run('fn => sapCall = fn')(async (url, body) => {
+      assert.equal(nodes.sapBusy.open, true);
+      assert.equal(nodes.sfSync.disabled, true);
       calls.push(body?.submit);
       if (url === '/api/sap/sync') {
         assert.deepEqual({ ...body }, { from: '2026-12-21', to: '2027-01-03' });
@@ -63,6 +65,41 @@ async function checkSync() {
     assert.equal(nodes.sapSync.disabled, false);
     if (mode === 'timeout') assert.match(saved.message, /unklar/);
   }
+  // Rollstunden aus SuccessFactors: dieselbe Busy-Anzeige, beide Knöpfe gesperrt, refreshExternal pausiert
+  run('ui.sfEnabled = true; showStatus({ needsInitialization: false })');
+  let release, fetches = 0, message;
+  run('fn => toast = fn')(text => { message = text; });
+  run('fn => sapCall = fn')(url => {
+    assert.equal(url, '/api/sf/rollstunden');
+    return new Promise(resolve => { release = resolve; });
+  });
+  context.fetch = () => { fetches++; return new Promise(noop); };
+  run('revision = \'"x"\'');
+  const pending = nodes.sfSync.onclick();
+  assert.equal(nodes.sapBusy.open, true);
+  assert.equal(nodes.sapBusyTitle.textContent, 'Rollstunden aus SuccessFactors');
+  assert.match(nodes.sapBusySteps.innerHTML, /<li>Lesen und prüfen<\/li><li>Anzeigen<\/li>/);
+  await run('refreshExternal()');
+  assert.equal(fetches, 0);
+  run('showStatus({ needsInitialization: false })');
+  assert.equal(nodes.sapSync.disabled, true);
+  assert.equal(nodes.sfSync.disabled, true);
+  await nodes.sapSync.onclick();
+  run(`state.calendar = {}; state.holidays = {}; state.rollApproved = { '2026-01-03': 1 }; state.entries = [
+    { date: '2026-01-03', kind: 'fakturiert', billable: true, hours: 8 }, { date: '2026-01-04', kind: 'fakturiert', billable: true, hours: 4 },
+    { date: '2026-01-05', kind: 'fakturiert', billable: true, hours: 8 }, { date: '2099-01-03', kind: 'fakturiert', billable: true, hours: 8 }]`);
+  release({ postings: 3, balance: 1.5 });
+  await pending;
+  assert.equal(nodes.sapBusy.open, false);
+  assert.equal(nodes.sapSync.disabled, false);
+  assert.equal(nodes.sfSync.disabled, false);
+  assert.match(message, /^3 genehmigte Rollstunden-Buchung\(en\) · Saldo 1,5 Tage · 1 Tag\(e\) mit Rollstunden noch nicht genehmigt$/);
+  run('fn => sapCall = fn')(async () => { throw new Error('Keine Sitzung'); });
+  await nodes.sfSync.onclick();
+  assert.equal(nodes.sapBusy.open, false);
+  assert.equal(message, 'Rollstunden nicht abgeglichen: Keine Sitzung');
+  run('state.entries = []; ui.sfEnabled = false; render = fetchEntries = toast = () => {}');
+  context.fetch = () => new Promise(noop);
   run('state.weekStart = new Date(2024, 11, 30)');
   assert.equal(run('initWeek().year'), 2024);
   context.localStorage.getItem = () => 'false';

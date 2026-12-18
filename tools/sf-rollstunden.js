@@ -1,4 +1,4 @@
-// FZA (Rollstunden-Zeitkonto) direkt aus SAP SuccessFactors lesen und rollstunden.csv abgleichen – nur lesend.
+// Genehmigte Rollstunden (Zeitkonto für Wochenend-/Feiertagsarbeit) direkt aus SAP SuccessFactors lesen und rollstunden.csv abgleichen – nur lesend.
 // Transport wie beim SAP-Sync: die eigene SSO-Sitzung im YATS-Edge-Profil (tools/sap-edge.js, DevTools nur 127.0.0.1).
 // Cookies und Token liegen nur zur Laufzeit im Speicher; sie werden nie ausgegeben, protokolliert oder gespeichert.
 //
@@ -7,8 +7,8 @@
 // Abgleich: alle aus SuccessFactors stammenden Zeilen (mit SaldoNach) werden durch den aktuellen Stand ersetzt;
 // Altzeilen ohne SaldoNach (Roll-Stunden-Tool) bleiben. Erst prüfen, dann atomar schreiben – sonst bleibt die Datei.
 //
-// node tools/sf-fza.js          Abgleich (wie der Knopf „FZA aus SuccessFactors“)
-// node tools/sf-fza.js --check  nur lesen und prüfen, nichts schreiben (gibt nur Anzahl und Prüfergebnis aus)
+// node tools/sf-rollstunden.js          Abgleich (wie der Knopf „Rollstunden aus SuccessFactors“)
+// node tools/sf-rollstunden.js --check  nur lesen und prüfen, nichts schreiben (gibt nur Anzahl und Prüfergebnis aus)
 'use strict';
 const edge = require('./sap-edge');
 const roll = require('./import-rollstunden');
@@ -111,7 +111,7 @@ async function odata(cfg, s, resource) {
 }
 const q = v => `'${String(v).replace(/'/g, "''")}'`;
 
-async function fetchFza(cfg = config()) {
+async function fetchRollstunden(cfg = config()) {
   const s = await connect(cfg);
   const accounts = await odata(cfg, s, 'TimeAccountBalancesForEmployment/TimeAccountBalancesForEmployment?$filter=' +
     encodeURIComponent(`showAllTimeAccounts eq 'true' and targetDate eq ${q(today())} and userId eq ${q(s.userId)}`));
@@ -143,23 +143,23 @@ function apply(result) {
   return { postings: rows.length, kept: merged.legacy, balance };
 }
 
-async function sync(fetchImpl = fetchFza) {
+async function sync(fetchImpl = fetchRollstunden) {
   const data = require('../lib/data');
   const result = await fetchImpl();
   toRows(result); // vor der Sperre prüfen
   return (await data.change(data.revision(), () => apply(result))).result;
 }
 
-module.exports = { config, pageInfo, mapPosting, toRows, mergeRows, apply, sync, fetchFza, LOGIN };
+module.exports = { config, pageInfo, mapPosting, toRows, mergeRows, apply, sync, fetchRollstunden, LOGIN };
 
 if (require.main === module) {
   (async () => {
     if (process.argv.includes('--check')) {
-      const { rows } = toRows(await fetchFza());
-      console.log(`${rows.length} FZA-Buchungen aus SuccessFactors gelesen und geprüft (nichts geschrieben).`);
+      const { rows } = toRows(await fetchRollstunden());
+      console.log(`${rows.length} Rollstunden-Buchungen aus SuccessFactors gelesen und geprüft (nichts geschrieben).`);
     } else {
       const r = await sync();
-      console.log(`${r.postings} FZA-Buchungen aus SuccessFactors → rollstunden.csv (${r.kept} Altzeilen behalten)`);
+      console.log(`${r.postings} Rollstunden-Buchungen aus SuccessFactors → rollstunden.csv (${r.kept} Altzeilen behalten)`);
     }
   })().catch(e => { console.error(e.message); process.exit(1); });
 }

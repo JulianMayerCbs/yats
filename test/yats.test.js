@@ -192,8 +192,8 @@ const sfResult = () => {
   return { account: { timeAccountBalance: '0.5', timeAccountTypeExternalCode: 'XX' }, postings, count: postings.length };
 };
 
-test('FZA aus SuccessFactors: Buchungen wie beim Dateiimport abbilden, Fehler vor dem Schreiben erkennen', () => {
-  const sf = require('../tools/sf-fza');
+test('Rollstunden aus SuccessFactors: Buchungen wie beim Dateiimport abbilden, Fehler vor dem Schreiben erkennen', () => {
+  const sf = require('../tools/sf-rollstunden');
   const { rows, balance } = sf.toRows(sfResult());
   assert.equal(balance, 0.5);
   assert.deepEqual(rows[0], { Datum: '', Tage: '-1', Art: 'Leave Booking', Gebucht: '2030-02-03', SaldoNach: '0,5',
@@ -217,8 +217,8 @@ test('FZA aus SuccessFactors: Buchungen wie beim Dateiimport abbilden, Fehler vo
   assert.deepEqual(merged.rows, [legacy, ...rows]);
 });
 
-test('FZA-Abgleich ersetzt SuccessFactors-Zeilen atomar und lässt die Datei bei Fehlern unverändert', async () => {
-  const sf = require('../tools/sf-fza');
+test('Rollstunden-Abgleich ersetzt SuccessFactors-Zeilen atomar und lässt die Datei bei Fehlern unverändert', async () => {
+  const sf = require('../tools/sf-rollstunden');
   const file = data.file('rollstunden.csv');
   const original = fs.readFileSync(file, 'utf8');
   try {
@@ -237,7 +237,7 @@ test('FZA-Abgleich ersetzt SuccessFactors-Zeilen atomar und lässt die Datei bei
 });
 
 test('SuccessFactors: Konfiguration und Seitenwerte prüfen, ohne Netzzugriff', () => {
-  const sf = require('../tools/sf-fza');
+  const sf = require('../tools/sf-rollstunden');
   const example = require('../config.example.json').successFactors;
   assert.equal(example.enabled, false);
   assert.match(sf.config(example).page, /^https:\/\/sf\.example\.com\/sf\/intent\/TimeWorkbench-manage\?company=examplecorp#/);
@@ -252,12 +252,12 @@ test('SuccessFactors: Konfiguration und Seitenwerte prüfen, ohne Netzzugriff', 
   assert.throws(() => debugPort({ successFactors: { enabled: true } }), /DevTools-Port/);
 });
 
-test('FZA-API nur mit eingerichtetem SuccessFactors; Sitzungsfehler verständlich', async t => {
+test('Rollstunden-API nur mit eingerichtetem SuccessFactors; Sitzungsfehler verständlich', async t => {
   const url = await startServer(t, ['-e', `
     require('./lib/data').sfEnabled = true;
-    const sf = require('./tools/sf-fza');
+    const sf = require('./tools/sf-rollstunden');
     const edge = require('./tools/sap-edge');
-    sf.fetchFza = async () => { throw new edge.SessionError(sf.LOGIN); };
+    sf.fetchRollstunden = async () => { throw new edge.SessionError(sf.LOGIN); };
     require('./server');
   `]);
   assert.equal((await (await fetch(url + 'config/ui')).json()).sfEnabled, true);

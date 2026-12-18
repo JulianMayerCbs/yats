@@ -52,10 +52,11 @@ async function modify(route, body) {
         { status: 502 });
     }
   }
+  // genehmigte Rollstunden aus SuccessFactors lesen (nur GET dort) und rollstunden.csv abgleichen
   if (route === 'POST /api/sf/rollstunden') {
     if (!data.sfEnabled) throw Error('SuccessFactors ist nicht eingerichtet.');
-    const sf = require('./tools/sf-fza');
-    try { return sf.apply(await sf.fetchFza()); }
+    const sf = require('./tools/sf-rollstunden');
+    try { return sf.apply(await sf.fetchRollstunden()); }
     catch (err) {
       console.error(new Date().toLocaleTimeString('de-DE'), route, err.status || 502);
       if (err.status || typeof err.code === 'string') throw err;

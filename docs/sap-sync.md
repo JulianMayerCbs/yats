@@ -52,10 +52,11 @@ Bei unklarer Antwort zuerst den tats?chlichen Stand pr?fen, nie blind erneut sen
 Die lokale Sendesperre in `%LOCALAPPDATA%\yats\sap-sent.json` nicht manuell zur?cksetzen.
 Der Verlauf neuer UI-L?ufe liegt im externen `sap-log.json`, nicht im Browser.
 
-## FZA aus SuccessFactors
+## Rollstunden aus SuccessFactors
 
-Optional liest der Knopf **⟳ FZA aus SuccessFactors** das FZA-Zeitkonto (Rollstunden) mit allen
-Kontobuchungen und dem aktuellen Saldo direkt aus SAP SuccessFactors – dieselben Daten wie
+Optional liest der Knopf **⟳ Rollstunden aus SuccessFactors** das Zeitkonto der genehmigten Rollstunden
+(Wochenend- und Feiertagsarbeit, im HR-Tool als Urlaubsanspruch eingetragen) mit allen Kontobuchungen
+und dem aktuellen Saldo direkt aus SAP SuccessFactors – dieselben Daten wie
 „Time Information“ → Reiter **Time Accounts**. In SuccessFactors wird nichts geändert (nur `GET`).
 Der Knopf ist unabhängig von SAP-Sync und Initialisierung und erscheint nur bei
 `successFactors.enabled: true` im **externen** `config.json`:
@@ -65,7 +66,7 @@ Der Knopf ist unabhängig von SAP-Sync und Initialisierung und erscheint nur bei
 | `enabled` | `true` zeigt den Knopf |
 | `origin` | HTTPS-Ursprung des SuccessFactors-Systems |
 | `companyId` | Company ID der Anmeldung |
-| `accountType` | Kontotyp des FZA-Kontos, Code oder Name wie in „Time Accounts“ (z. B. `Rolling Days`) |
+| `accountType` | Kontotyp des Rollstunden-Kontos, Code oder Name wie in „Time Accounts“ (z. B. `Rolling Days`) |
 | `edgeDebugPort` | nur ohne `sap`-Abschnitt nötig; sonst gilt der Port aus `sap` (ein gemeinsames Edge-Profil) |
 
 Die Anmeldung läuft wie beim SAP-Sync über das eigene Edge-Profil per SSO; Cookies und Sicherheits-Token
@@ -77,5 +78,8 @@ Saldo vorher + Betrag = Saldo nachher und den letzten Saldo gegen den Kontostand
 `rollstunden.csv` atomar: alle Zeilen aus SuccessFactors (mit `SaldoNach`) werden durch den aktuellen Stand
 ersetzt, Altzeilen ohne `SaldoNach` (früheres Roll-Stunden-Tool) bleiben erhalten. Bei jedem Fehler bleibt
 die Datei unverändert. Das Format entspricht dem Dateiimport `node tools\import-rollstunden.js export.csv`,
-der als Rückfallweg bleibt. Kommandozeile: `node tools\sf-fza.js --check` (nur lesen und prüfen) bzw.
-`node tools\sf-fza.js` (Abgleich).
+der als Rückfallweg bleibt. Damit lässt sich prüfen, ob der Antrag für gearbeitete Rollstunden genehmigt ist:
+Kalender und Auswertung markieren „Roll +“ mit ✓, sobald die Buchung im Konto steht; die Erfolgsmeldung nennt
+die Anzahl der Tage mit Rollstunden, die noch nicht genehmigt sind. Mit der FZA-Balance (Freizeitausgleich aus
+den Buchungen) hat das Konto nichts zu tun. Kommandozeile: `node tools\sf-rollstunden.js --check` (nur lesen und prüfen) bzw.
+`node tools\sf-rollstunden.js` (Abgleich).

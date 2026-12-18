@@ -30,8 +30,7 @@ $('setup').onsubmit = async event => {
     if (text && (!config || typeof config !== 'object')) throw Error('SAP-Objekt erwartet.');
     await request('', { dir: $('dir').value.trim(), sap: config?.sap ?? config });
     $('sap').value = '';
-    $('setup').hidden = true;
-    $('message').textContent = 'Gespeichert. Dieses Fenster schließen und start.cmd erneut öffnen. Bei aktivem SAP anmelden und „SAP initialisieren“ wählen.';
+    location.replace('/');
   } catch (err) {
     $('message').textContent = err instanceof SyntaxError ? 'Ungültiges JSON. Bitte Vorlage prüfen.' : err.message;
     $('save').disabled = false;

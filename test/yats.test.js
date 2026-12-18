@@ -90,6 +90,18 @@ test('Erststart nur lokal, Festpfad beachten und bestehende Daten nur verknüpfe
   assert.equal((await setup(origin, { enabled: true })).status, 400);
   assert.deepEqual(fs.readdirSync(dir), []);
   assert.equal((await setup(origin, require('../config.example.json').sap)).status, 200);
+  assert.equal((await (await fetch(url + 'health')).json()).setup, false);
+  assert.match(await (await fetch(origin)).text(), /id="sapInit"/);
+  for (const route of ['entries', 'status'])
+    assert.equal((await (await fetch(url + route)).json()).needsInitialization, true);
+  for (const name of ['projekte.csv', 'buchungen.csv']) {
+    const file = path.join(dir, name);
+    const empty = fs.readFileSync(file);
+    fs.copyFileSync(path.join(root, 'examples', 'data', name), file);
+    for (const route of ['entries', 'status'])
+      assert.equal((await (await fetch(url + route)).json()).needsInitialization, false, name);
+    fs.writeFileSync(file, empty);
+  }
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'))).sap.enabled, true);
   assert.deepEqual(fs.readdirSync(base), []);
   assert.throws(() => initialize({ dir }), /leeren Ordner/);

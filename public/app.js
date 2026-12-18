@@ -155,11 +155,17 @@ async function change(path, options) {
   if (r.ok) revision = r.headers.get('etag');
   return r;
 }
+const initTitle = $('sapInit').title, syncTitle = $('sapSync').title;
 function showStatus(r) {
   $('dataWarning').textContent = r.warning || '';
   document.querySelector('.main').inert = r.readOnly;
-  $('sapSync').hidden = !ui.sapEnabled || r.readOnly;
-  $('sapInit').hidden = $('sapSync').hidden;
+  $('sapSync').hidden = !!r.demo || r.needsInitialization;
+  $('sapInit').hidden = !!r.demo || !r.needsInitialization;
+  const hint = r.readOnly ? 'Nur Lesen' : !ui.sapEnabled ? 'SAP in der externen config.json einrichten und YATS neu starten.' : '';
+  $('sapInit').disabled = !!hint;
+  $('sapSync').disabled = !!hint || !!$('sapBusy').open;
+  $('sapInit').title = hint || initTitle;
+  $('sapSync').title = hint || syncTitle;
 }
 async function fetchEntries(stillCurrent = () => true) {
   const response = await fetch('/api/entries');
@@ -1251,7 +1257,7 @@ document.addEventListener('keydown', ev => {
 
 let checking = false;
 async function refreshExternal() {
-  const idle = () => revision && !drag && !savePending && !saveError && !$('sapSync').disabled && !$('initDialog').open &&
+  const idle = () => revision && !drag && !savePending && !saveError && !$('sapBusy').open && !$('initDialog').open &&
     !document.hidden && !document.activeElement?.matches('input,textarea,[contenteditable]');
   if (checking || !idle()) return;
   checking = true;
@@ -1303,6 +1309,7 @@ $('sapInit').onclick = () => {
   status.textContent = '';
   progress.value = 0;
   start.hidden = cancel.disabled = false;
+  start.textContent = 'Jahr einlesen';
   cancel.textContent = 'Abbrechen';
   cancel.onclick = () => {
     if (!running) return dialog.close();
@@ -1316,6 +1323,9 @@ $('sapInit').onclick = () => {
   start.onclick = async () => {
     if (running) return;
     running = true;
+    stop = false;
+    progress.value = 0;
+    $('initConflicts').textContent = '';
     start.hidden = true;
     cancel.textContent = 'Nach diesem Monat abbrechen';
     let count = 0, attempted = false;
@@ -1346,6 +1356,10 @@ $('sapInit').onclick = () => {
         } catch (err) { status.textContent += ` Bitte neu laden: ${err.message}`; }
       }
       running = cancel.disabled = false;
+      if (progress.value < 12 && !saveError && !$('sapInit').disabled) {
+        start.textContent = 'Jahr erneut einlesen';
+        start.hidden = false;
+      }
       cancel.textContent = 'Schließen';
     }
   };
@@ -1450,7 +1464,7 @@ $('sapSync').onclick = async () => {
       run.message += ' Protokoll nicht gespeichert: ' + err.message;
     }
     busy.close();
-    btn.disabled = false;
+    btn.disabled = !!$('sapInit').disabled;
     $('sapHistory').classList.toggle('warning', run.warning);
     toast(run.message + (run.warning ? ' · Details im SAP-Sync-Verlauf' : ''));
   }

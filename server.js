@@ -3,9 +3,14 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { setupState, initialize, chooseFolder } = require('./tools/init-data');
-const setup = setupState();
-const data = !setup && require('./lib/data');
-const api = !setup && require('./lib/api');
+let setup = setupState();
+let data, api;
+function openData() {
+  data = require('./lib/data');
+  data.revision();
+  api = require('./lib/api');
+  setup = null;
+}
 const port = Number(process.env.PORT || 4711);
 const hosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
 const publicDir = path.join(__dirname, 'public');
@@ -112,11 +117,10 @@ const server = http.createServer(async (req, res) => {
         return send(400, { error: err.code || err instanceof SyntaxError || err instanceof TypeError
           ? 'Ordner, Zugriffsrechte und Konfiguration prüfen.' : err.message });
       }
-      busy = true;
-      send(200, { ok: true });
-      server.close();
-      return;
+      openData();
+      return send(200, { ok: true });
     }
+    if (route.startsWith('POST /api/setup')) return send(409, { error: 'Bereits eingerichtet.' });
     const expected = req.headers['if-match']?.match(/^"([a-f0-9]{64})"$/)?.[1];
     if (!expected) return send(409, { error: 'Revision fehlt. Neu laden.' });
     if (busy) return send(409, { error: 'Änderung läuft. Neu laden.' });
@@ -131,5 +135,5 @@ const server = http.createServer(async (req, res) => {
     return send(err.status || (err.code ? 503 : 400), { error: message });
   }
 });
-if (!setup) data.revision();
+if (!setup) openData();
 server.listen(port, '127.0.0.1', () => console.log(`YATS läuft auf http://localhost:${port}`));

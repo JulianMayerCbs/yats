@@ -18,17 +18,22 @@ ist nur bis Mittwoch bebucht. Alle Buchungen sind lokal und enthalten keine SAP-
    [SAP-Werte](docs/sap-sync.md) ergänzen und `enabled` auf `true` setzen.
 3. Speichern legt fünf leere CSV-Dateien und `config.json` nur im leeren Ordner an.
    Die ignorierte `yats.local.json` enthält nur den Pfad, sofern nicht bereits vorgegeben.
-   `start.cmd` erneut öffnen und bei aktiviertem SAP im Launchpad anmelden.
+   Danach öffnet sich direkt der Kalender. Solange **weder Buchungen noch Projekte**
+   vorhanden sind, zeigt YATS nur **SAP initialisieren …**. Ohne SAP-Konfiguration oder
+   im Lesemodus ist die jeweilige Aktion deaktiviert.
 4. Zur gewünschten Woche wechseln und **SAP initialisieren …** wählen. Maßgeblich ist die
    oberste sichtbare Woche (bei ausgeblendeter Vorwoche die Hauptwoche). Ihr Donnerstag
    bestimmt das Jahr. Den Zeitraum 01.01.–31.12. prüfen und „Jahr einlesen“ bestätigen.
-   Anders als **SAP-Sync** liest der Lauf nur aus SAP und überträgt nichts.
+   Bei Bedarf im SAP-Launchpad anmelden. Anders als **SAP-Sync** liest der Lauf nur aus SAP
+   und überträgt nichts. Sobald Buchungen oder Projekte vorliegen, erscheint nach dem Lauf
+   ohne Neustart nur **SAP-Sync**. Das gilt auch beim Öffnen eines befüllten Ordners.
 
 Jeder Monat aktualisiert Buchungen, Sollzeiten, Feiertage und Projekte. Ziele aus dem aktuellen
 oder folgenden Monat sind buchbar; frühere Ziele bleiben grau sichtbar. SAP entscheidet
 endgültig. Offene Vormerkungen bleiben erhalten. Fehlende SAP-Gegenstücke vor dem nächsten
 normalen Sync prüfen. „Nach diesem Monat abbrechen“ lässt abgeschlossene Monate bestehen.
-Bei Fehlern die Ursache beheben, ggf. erneut anmelden und den Jahreslauf wiederholen.
+Bei Abbruch oder Fehlern ggf. erneut anmelden und im noch offenen Dialog „Jahr erneut einlesen“
+wählen. Nach dem Schließen steht bei einem teilweise befüllten Ordner nur noch der Sync bereit.
 Es gibt keine Fortschrittsdatei; bereits gelesene SAP-Zeilen werden abgeglichen, nicht verdoppelt.
 
 ## Windows manuell einrichten

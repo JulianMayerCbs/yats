@@ -20,7 +20,7 @@ Im **externen** `config.json` unter `sap`:
 
 | Schl?ssel | Bedeutung |
 |---|---|
-| `enabled` | `true` zeigt den Sync-Knopf |
+| `enabled` | `true` aktiviert die angezeigte SAP-Aktion |
 | `origin` | HTTPS-Ursprung des SAP-Systems |
 | `client`, `language` | Mandant (dreistellig, als Text) und Anmeldesprache |
 | `timesheetService`, `employeeService` | relative Dienstpfade mit f?hrendem und abschlie?endem `/` |
@@ -33,7 +33,8 @@ Beispielwerte ohne echtes System: `config.example.json`. Nach ?nderungen am `con
 
 ## Ablauf
 
-**SAP initialisieren …** liest das Kalenderjahr der obersten sichtbaren ISO-Woche in zwölf
+Ohne Buchungen und Projekte zeigt YATS **SAP initialisieren …**, sonst nur **SAP-Sync**.
+Die Initialisierung liest das Kalenderjahr der obersten sichtbaren ISO-Woche in zwölf
 Monatsabschnitten, ohne Übertragung. Bei eingeklappter Vorwoche zählt die Hauptwoche.
 Die letzte Spalte `Buchbar` in `projekte.csv` zeigt, ob das Ziel im aktuellen oder folgenden
 Monat vorkommt. Ältere Dateien ohne diese Spalte bleiben lesbar. Details zum

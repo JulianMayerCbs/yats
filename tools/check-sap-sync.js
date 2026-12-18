@@ -27,6 +27,9 @@ async function checkSync() {
   Object.assign(nodes.sapBusy, { showModal: noop, close: noop, querySelectorAll: () => [] });
   nodes.sapDelta = { replaceChildren: noop };
   run('render = fetchEntries = toast = () => {}');
+  run('ui.sapEnabled = true; showStatus({ needsInitialization: false })');
+  assert.equal(nodes.sapInit.hidden, true);
+  assert.equal(nodes.sapSync.hidden, false);
   run('state.weekStart = new Date(2026, 11, 28)');
   const row = { date: '2026-01-02', hours: 1, target: 'Test', text: 'A; "B"\n<img>', problems: [] };
   for (const mode of ['empty', 'blocked', 'success', 'failed', 'timeout', 'unconfirmed', 'changed']) {
@@ -59,6 +62,9 @@ async function checkSync() {
   context.localStorage.getItem = () => 'false';
   assert.equal(run('initWeek().year'), 2025);
   for (const n of [2, 12]) {
+    run('showStatus({ needsInitialization: true }); fetchEntries = () => showStatus({ needsInitialization: false })');
+    assert.equal(nodes.sapInit.hidden, false);
+    assert.equal(nodes.sapSync.hidden, true);
     const calls = [];
     run('fn => sapCall = fn')(async (url, body) => {
       assert.equal(url, '/api/sap/initialize');
@@ -72,6 +78,9 @@ async function checkSync() {
     await nodes.initStart.onclick();
     assert.deepEqual(calls, Array.from({ length: n }, (_, i) => i + 1));
     assert.equal(nodes.initProgress.value, n);
+    assert.equal(nodes.sapInit.hidden, true);
+    assert.equal(nodes.sapSync.hidden, false);
+    assert.equal(nodes.initStart.hidden, n === 12);
     assert.match(nodes.initStatus.textContent, n === 2 ? /Abgebrochen/ : /Fertig/);
   }
 }

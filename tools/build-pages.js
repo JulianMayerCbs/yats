@@ -18,7 +18,7 @@ const runtime = `(() => {
   const cache = { './data': {
     settings: ${JSON.stringify({ brands, travelKeywords, adminProject })}, sapEnabled: false,
     read: name => tables[name], write(name, text) { tables[name] = text; version++; },
-    updated: () => new Date(version).toISOString(), status: () => ({ warning: 'Demo · erfundene Daten im Arbeitsspeicher' }),
+    updated: () => new Date(version).toISOString(), status: () => ({ demo: true, warning: 'Demo · erfundene Daten im Arbeitsspeicher' }),
   }};
   function require(name) {
     if (!cache[name]) {

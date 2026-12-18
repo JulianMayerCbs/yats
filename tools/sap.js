@@ -1,6 +1,7 @@
 // YATS ⇄ SAP „My Timesheet“ direkt aus Node – ohne JavaScript in der SAP-Seite.
 // Sitzung: eigenes Edge-Fenster (tools/sap-edge.js), Anmeldung dort selbst am Launchpad.
 // Der Server nutzt dieselben Funktionen für den Knopf „SAP-Sync“ (POST /api/sap/sync, /api/sap/transfer).
+// Der Knopf liest die zwei Wochen der Kalenderansicht; der CLI-Standard bleibt unverändert.
 //
 //   node tools/sap.js session [--wait SEK]      Edge starten/prüfen (bei 'login' im Edge-Fenster anmelden)
 //   node tools/sap.js sync [FROM TO] [--check]  SAP lesen und monatsweise abgleichen.
@@ -32,6 +33,20 @@ function defaultRange() {
   const monday = new Date(today - ((today.getUTCDay() + 6) % 7) * 864e5);
   const iso = d => d.toISOString().slice(0, 10);
   return [iso(new Date(monday - 7 * 864e5)), iso(new Date(+monday + 13 * 864e5))];
+}
+
+function syncRequestRange(from, to) {
+  if (from === undefined && to === undefined) return defaultRange();
+  function parseDay(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
+    const date = new Date(value + 'T00:00:00Z');
+    return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value ? +date : NaN;
+  }
+  const start = parseDay(from);
+  const end = parseDay(to);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || end - start >= 21 * 864e5)
+    throw Object.assign(Error('SAP-Lesezeitraum: Von- und Bis-Datum im Format JJJJ-MM-TT, maximal 21 Tage.'), { status: 400 });
+  return [from, to];
 }
 
 const hs = s => { let h = 0; for (const c of s) h = (h * 31 + c.codePointAt(0)) >>> 0; return h; };
@@ -109,7 +124,7 @@ async function transfer(submit) {
     deleted: ok.filter(r => r.delete).map(r => r.id), failed: results.filter(r => r.ok === false).length, marked, resync };
 }
 
-module.exports = { connect: edge.connect, sync, transfer, refreshProjects, defaultRange, SessionError: edge.SessionError };
+module.exports = { connect: edge.connect, sync, transfer, refreshProjects, defaultRange, syncRequestRange, SessionError: edge.SessionError };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

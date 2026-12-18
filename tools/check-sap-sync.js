@@ -27,6 +27,7 @@ async function checkSync() {
   Object.assign(nodes.sapBusy, { showModal: noop, close: noop, querySelectorAll: () => [] });
   nodes.sapDelta = { replaceChildren: noop };
   run('render = fetchEntries = toast = () => {}');
+  run('state.weekStart = new Date(2026, 11, 28)');
   const row = { date: '2026-01-02', hours: 1, target: 'Test', text: 'A; "B"\n<img>', problems: [] };
   for (const mode of ['empty', 'blocked', 'success', 'failed', 'timeout', 'unconfirmed', 'changed']) {
     const calls = [];
@@ -34,7 +35,10 @@ async function checkSync() {
     run('fn => sapLogStore = fn')(async record => { saved = structuredClone(record); return 1; });
     run('fn => sapCall = fn')(async (url, body) => {
       calls.push(body?.submit);
-      if (url === '/api/sap/sync') return { from: row.date, to: row.date, results: [] };
+      if (url === '/api/sap/sync') {
+        assert.deepEqual({ ...body }, { from: '2026-12-21', to: '2027-01-03' });
+        return { ...body, results: [] };
+      }
       if (!body.submit) return mode === 'empty' ? { nothing: true } :
         { submitted: false, problems: mode === 'blocked' ? 1 : 0, results: [row] };
       assert.match(nodes.sapDelta.innerHTML, /&lt;img&gt;/);

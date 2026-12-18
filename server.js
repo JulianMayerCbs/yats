@@ -27,8 +27,9 @@ async function modify(route, body) {
     if (!data.sapEnabled) throw Error('SAP ist nicht eingerichtet.');
     const sap = require('./tools/sap');
     try {
+      const range = route.endsWith('/sync') ? sap.syncRequestRange(body.from, body.to) : null;
       await sap.connect();
-      return await (route.endsWith('/sync') ? sap.sync(body.from, body.to) : sap.transfer(body.submit === true));
+      return await (range ? sap.sync(...range) : sap.transfer(body.submit === true));
     } catch (err) {
       console.error(new Date().toLocaleTimeString('de-DE'), route, err.message);
       if (err.status || typeof err.code === 'string') throw err;

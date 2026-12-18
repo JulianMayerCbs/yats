@@ -65,15 +65,19 @@ test('Sperre bei Umbenennung erneut versuchen, konkurrierende Änderung erhalten
   assert.equal(fs.existsSync(data.file('.yats.lock')), false);
 });
 
-test('UI-API speichert mit Revision und lehnt veraltetes PUT ab', async t => {
+async function startServer(t, args = ['server.js']) {
   const listener = require('node:net').createServer().listen(0, '127.0.0.1');
   await once(listener, 'listening');
   const port = listener.address().port;
   await new Promise(resolve => listener.close(resolve));
-  const server = spawn(process.execPath, [path.join(root, 'server.js')], { env: { ...process.env, PORT: String(port) } });
+  const server = spawn(process.execPath, args, { cwd: root, env: { ...process.env, PORT: String(port) } });
   t.after(() => server.kill());
   await Promise.race([once(server.stdout, 'data'), once(server, 'exit').then(() => { throw Error('Serverstart fehlgeschlagen.'); })]);
-  const url = `http://127.0.0.1:${port}/api/`;
+  return `http://127.0.0.1:${port}/api/`;
+}
+
+test('UI-API speichert mit Revision und lehnt veraltetes PUT ab', async t => {
+  const url = await startServer(t);
   const config = await (await fetch(url + 'config/ui')).json();
   assert.equal(config.sapEnabled, false);
   assert.equal(config.origin, undefined);
@@ -87,6 +91,38 @@ test('UI-API speichert mit Revision und lehnt veraltetes PUT ab', async t => {
   assert.equal(store.load().length, entries.length + 1);
   assert.equal((await put(added.headers.get('etag'), entries)).status, 200);
   assert.equal(store.load().length, entries.length);
+});
+
+test('SAP-Lese-API übernimmt den Zeitraum und lehnt ungültige Daten vor der Verbindung ab', async t => {
+  const url = await startServer(t, ['-e', `
+    require('./lib/data').sapEnabled = true;
+    const sap = require('./tools/sap');
+    let connections = 0;
+    sap.connect = async () => { connections++; };
+    sap.sync = async (from, to) => ({ from, to, connections });
+    require('./server');
+  `]);
+  const entries = await fetch(url + 'entries');
+  const etag = entries.headers.get('etag');
+  await entries.json();
+  const sync = body => fetch(url + 'sap/sync', { method: 'POST', headers: {
+    'Content-Type': 'application/json', 'If-Match': etag }, body: JSON.stringify(body) });
+
+  const visible = { from: '2000-12-25', to: '2001-01-07' };
+  for (const invalid of [{ from: visible.from }, { to: visible.to }, { from: null, to: null },
+    { ...visible, from: '2000-12-1' }, { ...visible, from: '2000-11-31' },
+    { ...visible, from: '2001-01-08' }, { ...visible, to: '2001-01-15' }]) {
+    const response = await sync(invalid);
+    assert.equal(response.status, 400, JSON.stringify(invalid));
+    assert.match((await response.json()).error, /SAP-Lesezeitraum/);
+  }
+  const response = await sync(visible);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ...visible, connections: 1 });
+  const [from, to] = require('../tools/sap').defaultRange();
+  const fallback = await sync({});
+  assert.equal(fallback.status, 200);
+  assert.deepEqual(await fallback.json(), { from, to, connections: 2 });
 });
 
 test('SAP-Antworten nur mit expliziter Bestätigung auswerten, ohne Netzzugriff', () => {

@@ -33,6 +33,10 @@ Beispielwerte ohne echtes System: `config.example.json`. Nach ?nderungen am `con
 
 ## Ablauf
 
+Der SAP-Sync-Knopf liest Buchungen von Montag der oberen Kalenderwoche bis Sonntag der unteren.
+Auch bei eingeklappter Vorwoche werden beide Wochen gelesen. Zum Nachziehen älterer Buchungen
+im Kalender zum gewünschten Wochenpaar wechseln und dort den SAP-Sync starten.
+
 `node tools/sap.js sync --check` liest SAP zum Vergleich. `sync` aktualisiert auch die lokalen Projekte,
 Kalender und Buchungen f?r Vorwoche bis Folgewoche. `transfer` pr?ft nur, `transfer --submit` schreibt
 die vorgemerkten ?nderungen nach erneuter Pr?fung und gleicht die betroffenen Tage ab.

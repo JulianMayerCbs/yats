@@ -1317,6 +1317,7 @@ $('sapSync').onclick = async () => {
   const btn = $('sapSync');
   if (btn.disabled) return;
   btn.disabled = true;
+  const range = { from: iso(addDays(state.weekStart, -7)), to: iso(addDays(state.weekStart, 6)) };
   const busy = $('sapBusy');
   const delta = $('sapDelta');
   const run = { started: Date.now(), warning: true, message: 'Lauf nicht abgeschlossen – Ausgang unklar.' };
@@ -1335,7 +1336,7 @@ $('sapSync').onclick = async () => {
     while (savePending) await new Promise(r => setTimeout(r, 100)); // letzte Änderung erst speichern
     if (saveError) throw new Error(saveError);
     step(0, 'Buchungen werden aus SAP geladen …');
-    const synced = await sapCall('/api/sap/sync');
+    const synced = await sapCall('/api/sap/sync', range);
     await refresh();
     run.sync = sapSyncText(synced);
     delta.textContent = run.sync;

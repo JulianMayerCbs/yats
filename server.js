@@ -40,6 +40,21 @@ async function discoverSap(current, select) {
 }
 const choicesResponse = choices => ({ error: 'Mehrere passende SAP-Einträge gefunden. Bitte auswählen.', choices });
 
+// Anmeldung bei Bedarf: Sitzung prüfen (nur GET) bzw. Anmeldeseite im YATS-Edge zeigen – für SAP (Launchpad) oder
+// SuccessFactors. Cookies bleiben im Speicher dieses Prozesses; die App erfährt nur 'ok' oder 'login'.
+async function login(kind, show) {
+  const target = kind === 'sap' ? data.sapEnabled && require('./tools/sap-edge')
+    : kind === 'sf' ? data.sfEnabled && require('./tools/sf-rollstunden') : null;
+  if (!target) throw Object.assign(Error(kind === 'sf' ? 'SuccessFactors ist nicht eingerichtet.' : 'SAP ist nicht eingerichtet.'), { status: 400 });
+  try { return show ? await (kind === 'sap' ? target.showLaunchpad() : target.showLogin()) : { state: await target.loginState() }; }
+  catch (err) {
+    if (err.status) throw err;
+    const name = kind === 'sap' ? 'SAP' : 'SuccessFactors';
+    throw Object.assign(Error(err.name === 'TimeoutError' ? `${name} antwortet nicht (Zeitüberschreitung).`
+      : err instanceof TypeError ? `${name} nicht erreichbar. Netzwerk bzw. VPN prüfen.` : err.message), { status: 502 });
+  }
+}
+
 // Verknüpfungen sind Komfort: ein Fehler ist nur ein Hinweis, die Einrichtung bleibt gültig
 async function shortcutResult(choice) {
   const result = { shortcuts: [], hint: HINT };
@@ -156,6 +171,11 @@ const server = http.createServer(async (req, res) => {
     if (setup && !['GET /', 'GET /setup.js', 'GET /style.css', 'POST /api/setup', 'POST /api/setup/folder', 'POST /api/setup/open'].includes(route))
       return send(404, { error: 'Zuerst YATS einrichten.' });
     if (req.method === 'GET') {
+      if (url.pathname === '/api/session') {
+        // nicht während eines Laufs: die Prüfung lädt die Sitzung neu, die der Lauf gerade benutzt
+        if (busy) return send(409, { error: 'Änderung läuft. Bitte kurz warten.' });
+        return send(200, await login(url.searchParams.get('kind')));
+      }
       if (url.pathname.startsWith('/api/')) {
         if (['/api/config/ui', '/api/entries'].includes(url.pathname)) await persistColors();
         const revision = data.revision();
@@ -271,6 +291,8 @@ const server = http.createServer(async (req, res) => {
       return send(200, { ok: true, ...await shortcutResult(body) });
     }
     if (route.startsWith('POST /api/setup')) return send(409, { error: 'Bereits eingerichtet.' });
+    // Anmeldeseite (Launchpad bzw. SuccessFactors) im YATS-Edge zeigen; ändert keine Daten, daher ohne Revision
+    if (route === 'POST /api/session/open') return send(200, await login(JSON.parse(text).kind, true));
     const expected = req.headers['if-match']?.match(/^"([a-f0-9]{64})"$/)?.[1];
     if (!expected) return send(409, { error: 'Revision fehlt. Neu laden.' });
     if (busy) return send(409, { error: 'Änderung läuft. Neu laden.' });

@@ -38,11 +38,12 @@ async function start() {
   if (port) {
     options.port = port;
     if (options.sapEnabled) options.launchpad = sap.config().launchpad;
-    options.running = await sap.running(port);
-    if (!options.running && sap.profileRunning()) {
+    try { options.running = await sap.running(port); }
+    catch (e) { if (!e.foreign) throw e; console.warn(e.message); options.foreign = true; } // YATS trotzdem öffnen, ohne Port
+    if (!options.running && !options.foreign && sap.profileRunning()) {
       console.warn(sap.NO_PORT(port));
       options.running = true; // nur als Tab an das offene YATS-Edge weiterreichen
-    } else if (!options.running) fs.rmSync(path.join(sap.PROFILE, 'Default', 'Sessions'), { recursive: true, force: true });
+    } else if (!options.running && !options.foreign) sap.forgetTabs(); // nur YATS und Launchpad, keine alten Tabs (z. B. SuccessFactors)
   }
   spawn(exe, launchArgs(options), { stdio: 'ignore', detached: true }).unref();
 }
@@ -50,11 +51,12 @@ async function start() {
 // Edge-Argumente: immer das eigene YATS-Profil, nie das normale Edge-Profil des Nutzers. Schon die Einrichtung
 // startet es mit dem Standard-DevTools-Port (nur 127.0.0.1), damit „SAP initialisieren“ danach im selben Fenster
 // ohne Neustart läuft. Läuft das Profil schon, leitet Edge den Aufruf als neuen Tab an das offene Fenster weiter.
-function launchArgs({ setup = false, sapEnabled = false, sfEnabled = false, running = false, port, launchpad }) {
+function launchArgs({ setup = false, sapEnabled = false, sfEnabled = false, running = false, foreign = false, port, launchpad }) {
   const sap = require('./sap-edge');
   const home = 'http://localhost:4711/';
-  if (setup && !running) return sap.edgeArgs([home], sap.defaultPort());
-  if (running || !sapEnabled && !sfEnabled) return [`--user-data-dir=${sap.PROFILE}`, '--no-first-run', home];
+  if (setup && !running && !foreign) return sap.edgeArgs([home], sap.defaultPort());
+  // fremder Prozess auf dem DevTools-Port: YATS ohne Port öffnen, die Meldung kommt beim Sync
+  if (running || foreign || !sapEnabled && !sfEnabled) return [`--user-data-dir=${sap.PROFILE}`, '--no-first-run', home];
   return sap.edgeArgs(sapEnabled ? [home, launchpad] : [home], port);
 }
 

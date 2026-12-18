@@ -89,7 +89,10 @@ vor einem Systemabsturz.
 Projekt auswählen, im Kalender einen Block ziehen und Rechnungstext eintragen. Lokale Einträge sind
 editierbar. Der Kalender aktualisiert sich bei Fokus und regelmäßig im Leerlauf. Die Uhr zeigt den
 Sync-Verlauf, der Ausknopf beendet den lokalen Server. **SAP ist standardmäßig aus.** Einrichtung und
-Wirkung des Sync-Knopfs einschließlich Löschen: [SAP-Anleitung](docs/sap-sync.md).
+Wirkung des Sync-Knopfs einschließlich Löschen: [SAP-Anleitung](docs/sap-sync.md). `start.cmd` öffnet im
+YATS-Edge nur YATS und gegebenenfalls das Launchpad; fehlt beim Sync die Anmeldung, öffnet YATS den passenden Tab,
+wartet auf die Anmeldung (höchstens 5 Minuten, abbrechbar) und startet den Sync dann von selbst
+([Anmeldung bei Bedarf](docs/sap-sync.md#anmeldung-bei-bedarf)). DevTools-Port des YATS-Edge: `4712` (nur `127.0.0.1`).
 
 `buchungen.csv`, `projekte.csv`, `kalender.csv`, `rollstunden.csv`, `budget.csv`, `config.json`,
 der optionale Verlauf `sap-log.json` und die Kundenfarben `kundenfarben.json` gehören ausschließlich in den externen Ordner. Für den

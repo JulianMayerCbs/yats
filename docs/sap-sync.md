@@ -7,15 +7,20 @@ eigenen Rechner verwenden.
 
 `start.cmd` öffnet YATS immer im separaten Edge-Profil unter `%LOCALAPPDATA%\yats\sap-edge`, nie im
 normalen Edge-Profil. Schon die Einrichtung startet es mit dem Standard-DevTools-Port aus
-`config.example.json` (nur `127.0.0.1`), derselbe Port, den die Einrichtung in `config.json` schreibt.
+`config.example.json` (`4712`, direkt neben YATS auf `4711`; nur `127.0.0.1`), derselbe Port, den die
+Einrichtung in `config.json` schreibt. Ein bereits eingetragener Port bleibt gültig.
 So läuft die Initialisierung vom Startscreen im selben Fenster ohne Neustart.
-Bei aktivem SAP öffnet `start.cmd` zusätzlich das SAP-Launchpad. Läuft das YATS-Edge ohne den
+Bei aktivem SAP öffnet `start.cmd` zusätzlich nur das SAP-Launchpad. Tabs der letzten Sitzung (z. B.
+SuccessFactors) verwirft YATS beim Start des YATS-Edge, auch die verschlüsselt gespeicherten
+(`Sessions_Encrypted`); SuccessFactors öffnet erst der Rollstunden-Sync bei Bedarf. Läuft das YATS-Edge ohne den
 konfigurierten Port (z. B. aus einer älteren Version), meldet YATS das: alle YATS-Edge-Fenster schließen,
-YATS mit `start.cmd` erneut öffnen und es noch einmal versuchen. Am Launchpad meldet man sich
+YATS mit `start.cmd` erneut öffnen und es noch einmal versuchen. Antwortet auf dem Port ein anderer Prozess
+als Edge, spricht YATS nicht mit ihm und meldet das: diesen Prozess beenden oder einen anderen
+`edgeDebugPort` eintragen. Am Launchpad meldet man sich
 selbst regul?r per SSO an. `tools/sap-edge.js` liest die Sitzung dieses Profils zur Laufzeit ?ber den
 lokalen DevTools-Port aus und h?lt sie **nur im Speicher**. Sitzungswerte werden nie geloggt, ausgegeben
 oder in Dateien, Tests oder den Datenordner geschrieben; `tools/check-public.js` blockiert sie zus?tzlich.
-Ist die Sitzung abgelaufen, meldet der Sync-Knopf das (HTTP 401) und ?ffnet das Launchpad erneut.
+Fehlt die Sitzung, öffnet der Sync-Knopf das Launchpad und wartet auf die Anmeldung ([Anmeldung bei Bedarf](#anmeldung-bei-bedarf)).
 `node tools/sap.js session [--wait SEK]` startet bzw. pr?ft die Sitzung von der Kommandozeile.
 Der Ausknopf schlie?t bei aktivem SAP auch dieses Edge.
 
@@ -71,6 +76,14 @@ Der SAP-Sync-Knopf liest Buchungen von Montag der oberen Kalenderwoche bis Sonnt
 Auch bei eingeklappter Vorwoche werden beide Wochen gelesen. Zum Nachziehen älterer Buchungen
 im Kalender zum gewünschten Wochenpaar wechseln und dort den SAP-Sync starten.
 
+### Anmeldung bei Bedarf
+
+SAP-Sync und Rollstunden-Sync prüfen vor dem Start die Sitzung im YATS-Edge (nur `GET`). Fehlt sie, holt YATS
+einen passenden Tab (Launchpad bzw. SuccessFactors oder die offene Anmeldeseite) nach vorne, sonst öffnet es
+einen neuen Tab, und zeigt „Bitte im YATS-Edge … anmelden“. Danach prüft YATS alle 3 Sekunden, ob die
+Sitzung da ist, und startet den Sync von selbst. Nach 5 Minuten oder mit **Abbrechen** (bzw. Esc) endet das
+Warten ohne Sync; gesendet wird dann nichts. Während des Wartens bleiben die Sync-Knöpfe gesperrt.
+
 `node tools/sap.js sync --check` liest SAP zum Vergleich. `sync` aktualisiert auch die lokalen Projekte,
 Kalender und Buchungen f?r Vorwoche bis Folgewoche. `transfer` pr?ft nur, `transfer --submit` schreibt
 die vorgemerkten ?nderungen nach erneuter Pr?fung und gleicht die betroffenen Tage ab.
@@ -100,8 +113,9 @@ Startscreen aus der optionalen **SuccessFactors-Adresse** (Anmeldeadresse der Fi
 | `edgeDebugPort` | nur ohne `sap`-Abschnitt nötig; sonst gilt der Port aus `sap` (ein gemeinsames Edge-Profil) |
 
 Die Anmeldung läuft wie beim SAP-Sync über das eigene Edge-Profil per SSO; Cookies und Sicherheits-Token
-bleiben nur im Speicher. Fehlt die Sitzung, öffnet YATS die Time-Accounts-Seite im YATS-Edge; meldet SSO
-nicht still an, dort anmelden und den Knopf erneut drücken.
+bleiben nur im Speicher. Fehlt die Sitzung, öffnet der Knopf die SuccessFactors-Seite im YATS-Edge (ein
+vorhandener SuccessFactors-Tab wird nach vorne geholt) und startet nach der Anmeldung von selbst, siehe
+[Anmeldung bei Bedarf](#anmeldung-bei-bedarf).
 
 Der Abgleich prüft vor dem Schreiben die vollständige Anzahl, Datum und Beträge jeder Buchung, die Kette
 Saldo vorher + Betrag = Saldo nachher und den letzten Saldo gegen den Kontostand. Erst dann ersetzt er

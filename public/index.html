@@ -18,7 +18,7 @@
     <div class="spacer"></div>
     <div id="weekSum" class="muted"></div>
     <button id="sapSync" hidden title="Buchungen aus SAP holen, Vorgemerktes prüfen und ohne Rückfrage anlegen, ändern oder löschen">⟳ SAP-Sync</button>
-    <button id="sfSync" hidden title="Genehmigte Rollstunden (Wochenend-/Feiertagsarbeit) aus dem SuccessFactors-Zeitkonto lesen – zeigt, welche Anträge genehmigt sind; in SuccessFactors wird nichts geändert">⟳ Rollstunden-Sync</button>
+    <button id="sfSync" hidden title="Genehmigte Rollstunden (Wochenend-/Feiertagsarbeit) aus dem SuccessFactors-Zeitkonto lesen – zeigt, welche Anträge genehmigt sind; in SuccessFactors wird nichts geändert; ohne Anmeldung öffnet YATS SuccessFactors im YATS-Edge und startet danach von selbst">⟳ Rollstunden-Sync</button>
     <button id="sapHistory" title="SAP-Sync-Verlauf in eigenem Fenster öffnen" aria-label="SAP-Sync-Verlauf öffnen">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M3 11a9 9 0 1 1 2.3 7M3 5v6h6M12 7v5l3 2"/>
@@ -125,6 +125,9 @@
       <li>Übertragen</li>
     </ol>
     <div id="sapDelta" class="sap-dlg-body"></div>
+    <menu id="sapBusyActions" hidden>
+      <button type="button" id="sapBusyCancel">Abbrechen</button>
+    </menu>
   </dialog>
   <dialog id="sapDlg" class="sap-dlg">
     <form method="dialog">

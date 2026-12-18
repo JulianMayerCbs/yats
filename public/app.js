@@ -1344,7 +1344,10 @@ function sapOutcome(run, sent) {
   run.warning = false;
   return `${confirmed} Zeile(n) übertragen und abgeglichen.`;
 }
-$('sapBusy').addEventListener('cancel', ev => ev.preventDefault());
+$('sapBusy').addEventListener('cancel', ev => {
+  ev.preventDefault();
+  if (!$('sapBusyActions').hidden) $('sapBusyCancel').onclick?.(); // Esc bricht nur das Warten auf die Anmeldung ab
+});
 // Gemeinsame Busy-Anzeige für SAP-Sync und Rollstunden-Sync. Solange sie offen ist, sind beide Knöpfe
 // gesperrt und refreshExternal pausiert.
 function busyRun(title, steps) {
@@ -1362,12 +1365,60 @@ function busyRun(title, steps) {
       });
       if (!busy.open) busy.showModal();
     },
+    // Warten mit Hinweis und Knopf „Abbrechen“; sleep endet beim Abbrechen sofort
+    wait(text) {
+      $('sapBusyText').textContent = text;
+      $('sapBusyActions').hidden = false;
+      let wake, timer;
+      const wait = {
+        cancelled: false,
+        sleep: ms => new Promise(resolve => { wake = resolve; timer = setTimeout(resolve, ms); }),
+        done() { $('sapBusyActions').hidden = true; $('sapBusyCancel').onclick = null; },
+      };
+      $('sapBusyCancel').onclick = () => { wait.cancelled = true; clearTimeout(timer); wake?.(); };
+      if (!busy.open) busy.showModal();
+      return wait;
+    },
     close() {
       busy.close();
       $('sapSync').disabled = !!document.querySelector('.main').inert || !ui.sapEnabled;
       $('sfSync').disabled = !!document.querySelector('.main').inert;
     },
   };
+}
+
+// --- Anmeldung bei Bedarf: Launchpad bzw. SuccessFactors erst öffnen, wenn ein Sync die Sitzung braucht ---
+const loginWait = { interval: 3000, timeout: 5 * 60000 };
+async function loginRequest(path, options) {
+  const r = await fetch(path, options);
+  const j = await r.json().catch(() => { throw new Error('Ungültige Serverantwort (HTTP ' + r.status + ')'); });
+  if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  return j;
+}
+// nur lesende Prüfung im Server: 'ok' oder 'login'
+async function sessionState(kind) { return (await loginRequest('/api/session?kind=' + kind)).state; }
+// Anmeldeseite im YATS-Edge zeigen: vorhandenen Tab nach vorne holen, sonst neuer Tab
+async function openLogin(kind) {
+  return loginRequest('/api/session/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind }) });
+}
+// Fehlt die Sitzung: Anmeldeseite öffnen und alle paar Sekunden prüfen, bis sie steht – höchstens bis zum Zeitlimit,
+// „Abbrechen“ beendet sofort. Danach läuft der Sync von selbst weiter; ohne Anmeldung startet er nicht.
+async function awaitLogin(kind, busy) {
+  const name = kind === 'sf' ? 'SuccessFactors' : 'SAP-Launchpad';
+  if (await sessionState(kind) === 'ok') return;
+  await openLogin(kind);
+  const wait = busy.wait(`Bitte im YATS-Edge bei ${name} anmelden (Tab ist geöffnet). Danach startet der Sync von selbst.`);
+  const stop = message => Object.assign(new Error(message), { login: true });
+  try {
+    for (const end = Date.now() + loginWait.timeout; ;) {
+      await wait.sleep(loginWait.interval);
+      if (wait.cancelled) throw stop('Anmeldung abgebrochen.');
+      const state = await sessionState(kind);
+      if (wait.cancelled) throw stop('Anmeldung abgebrochen.');
+      if (state === 'ok') return;
+      if (Date.now() >= end) throw stop(`Keine Anmeldung bei ${name} innerhalb von ${Math.round(loginWait.timeout / 60000)} Minuten.`);
+    }
+  } finally { wait.done(); }
 }
 $('sapSync').onclick = async () => {
   const btn = $('sapSync');
@@ -1382,6 +1433,8 @@ $('sapSync').onclick = async () => {
     if (savePending) step(0, 'Letzte Änderung wird gespeichert …');
     while (savePending) await new Promise(r => setTimeout(r, 100)); // letzte Änderung erst speichern
     if (saveError) throw new Error(saveError);
+    step(0, 'SAP-Anmeldung wird geprüft …');
+    await awaitLogin('sap', busy);
     step(0, 'Buchungen werden aus SAP geladen …');
     const synced = await sapCall('/api/sap/sync', range);
     await refresh();
@@ -1415,7 +1468,10 @@ $('sapSync').onclick = async () => {
     const sent = await sapCall('/api/sap/transfer', { submit: true });
     run.message = sapOutcome(run, sent);
   } catch (err) {
-    run.message = (run.id ? 'Ausgang unklar – SAP prüfen: ' : 'Nicht gesendet: ') + err.message;
+    if (err.login) {
+      run.message = 'SAP-Sync nicht gestartet: ' + err.message;
+      run.warning = false;
+    } else run.message = (run.id ? 'Ausgang unklar – SAP prüfen: ' : 'Nicht gesendet: ') + err.message;
   } finally {
     run.finished = Date.now();
     if (!saveError && (run.id || run.warning)) {
@@ -1451,6 +1507,8 @@ $('sfSync').onclick = async () => {
     if (savePending) busy.step(0, 'Letzte Änderung wird gespeichert …');
     while (savePending) await new Promise(r => setTimeout(r, 100)); // letzte Änderung erst speichern
     if (saveError) throw new Error(saveError);
+    busy.step(0, 'SuccessFactors-Anmeldung wird geprüft …');
+    await awaitLogin('sf', busy);
     busy.step(0, 'Genehmigte Rollstunden und Saldo werden aus SuccessFactors gelesen und geprüft …');
     const r = await sapCall('/api/sf/rollstunden');
     busy.step(1, 'Ansicht wird aktualisiert …');

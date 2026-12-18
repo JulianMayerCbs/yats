@@ -498,13 +498,122 @@ test('Launchpad-Adresse: Vorbelegung nur aus dem YATS-Edge-Port, Systemwerte str
     { type: 'page', url: `http://sap.example.invalid/sap/bc/ui2/flp?${CLIENT}100` },
     { type: 'page', url: 'https://sap.example.invalid/sap/bc/ui2/flp' },
     { type: 'page', url: `https://sap.example.invalid/sap/bc/ui2/flp?${CLIENT}200&sap-language=DE#Shell-home` }];
-  t.mock.method(globalThis, 'fetch', async url => { urls.push(url); return { json: async () => tabs }; });
+  // Ein echtes YATS-Edge meldet sich unter /json/version als „Edg/…“ mit WebSocket auf genau diesem Port
+  const edgeVersion = port => ({ ok: true, json: async () => ({ Browser: 'Edg/1.0.0.0',
+    webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/fiktiv` }) });
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url.endsWith('/json/version')) return edgeVersion(9333);
+    urls.push(url); return { json: async () => tabs };
+  });
   assert.equal(await edge.findLaunchpad(9333), tabs.at(-1).url);
   assert.equal(urls[0], 'http://127.0.0.1:9333/json/list');
   tabs = tabs.slice(0, -1);
   assert.equal(await edge.findLaunchpad(9333), null);
   globalThis.fetch.mock.mockImplementation(async () => { throw new TypeError('fetch failed'); });
   assert.equal(await edge.findLaunchpad(9333), null);
+});
+
+test('DevTools-Port: Vorgabe 4712 neben YATS; ein fremder Prozess dort wird klar gemeldet, nicht angesprochen', async t => {
+  const edge = require('../tools/sap-edge');
+  const { launchArgs } = require('../tools/start');
+  assert.equal(edge.defaultPort(), 4712);
+  assert.ok(edge.edgeArgs([], 4712).includes('--remote-debugging-address=127.0.0.1'));
+  const asked = [];
+  const answer = body => async url => { asked.push(url); return { ok: true, json: async () => body } };
+  const foreign = [{ name: 'anderer Dienst' }, { Browser: 'Chrome/1.0', webSocketDebuggerUrl: 'ws://127.0.0.1:4712/devtools/browser/x' },
+    { Browser: 'Edg/1.0', webSocketDebuggerUrl: 'ws://127.0.0.1:9999/devtools/browser/x' }, null];
+  for (const body of foreign) {
+    t.mock.method(globalThis, 'fetch', answer(body));
+    await assert.rejects(edge.running(4712), e => e.foreign && e.status === 503 && /127\.0\.0\.1:4712 lauscht ein anderer Prozess/.test(e.message));
+    await assert.rejects(edge.devtools('/json/list', {}, 4712), /anderer Prozess/);
+    await assert.rejects(edge.cdp('Target.createTarget', { url: 'https://sap.example.invalid/' }, 4712), /anderer Prozess/);
+    globalThis.fetch.mock.restore();
+  }
+  // nur /json/version wurde gefragt, nie Tabs, nie WebSocket
+  assert.ok(asked.length && asked.every(url => url === 'http://127.0.0.1:4712/json/version'));
+  t.mock.method(globalThis, 'fetch', answer({ Browser: 'Edg/1.0', webSocketDebuggerUrl: 'ws://127.0.0.1:4712/devtools/browser/x' }));
+  assert.equal(await edge.running(4712), true);
+  globalThis.fetch.mock.mockImplementation(async () => { throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }); });
+  assert.equal(await edge.running(4712), false);
+  // ensureEdge startet bei fremdem Prozess kein zweites Edge
+  globalThis.fetch.mock.mockImplementation(answer({ name: 'anderer Dienst' }));
+  t.mock.method(edge, 'profileRunning', assert.fail);
+  await assert.rejects(edge.ensureEdge(['https://sap.example.invalid/']), /anderer Prozess/);
+  // start.js öffnet YATS trotzdem, aber ohne DevTools-Port
+  const profile = `--user-data-dir=${edge.PROFILE}`;
+  for (const options of [{ setup: true, foreign: true }, { sapEnabled: true, foreign: true, port: 4712, launchpad: 'https://sap.example.invalid/flp' }])
+    assert.deepEqual(launchArgs(options), [profile, '--no-first-run', 'http://localhost:4711/']);
+});
+
+test('Alte Tabs des YATS-Profils verwerfen; Anmelde-Tab wiederverwenden statt verdoppeln', async t => {
+  const edge = require('../tools/sap-edge');
+  const sf = require('../tools/sf-rollstunden');
+  const dir = fs.mkdtempSync(path.join(tmp, 'profile-'));
+  for (const name of ['Sessions', 'Sessions_Encrypted', 'Cookies-Ordner']) fs.mkdirSync(path.join(dir, 'Default', name), { recursive: true });
+  edge.forgetTabs(dir);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'Default')), ['Cookies-Ordner']);
+  edge.forgetTabs(path.join(dir, 'fehlt'));
+
+  const calls = [];
+  let tabs = [];
+  t.mock.method(edge, 'running', async () => true);
+  t.mock.method(edge, 'pages', async () => tabs);
+  t.mock.method(edge, 'cdp', async (method, params) => { calls.push([method, params]); return {}; });
+  t.mock.method(edge, 'send', async (ws, method, params) => { calls.push([ws, method, params]); return {}; });
+  t.mock.method(edge, 'ensureEdge', async urls => { calls.push(['ensureEdge', urls]); return {}; });
+  const target = 'https://sap.example.invalid/sap/bc/ui2/flp#Shell-home';
+  const matches = [url => url.origin === 'https://sap.example.invalid', url => url.hostname === 'login.example.invalid'];
+  // kein passender Tab: neuer Tab
+  tabs = [{ id: 'y', url: 'http://localhost:4711/', webSocketDebuggerUrl: 'ws://y' }];
+  assert.deepEqual(await edge.showTab(target, matches), { reused: false });
+  assert.deepEqual(calls.splice(0), [['Target.createTarget', { url: target }]]);
+  // offene Anmeldeseite: nur nach vorne holen, nicht neu laden
+  tabs.push({ id: 'l', url: 'https://login.example.invalid/x', webSocketDebuggerUrl: 'ws://l' });
+  assert.deepEqual(await edge.showTab(target, matches), { reused: true });
+  assert.deepEqual(calls.splice(0), [['Target.activateTarget', { targetId: 'l' }]]);
+  // Tab auf dem Ziel hat Vorrang: neu laden (stilles Single Sign-on) und nach vorne holen, kein zweiter Tab
+  tabs.push({ id: 's', url: 'https://sap.example.invalid/sap/bc/ui2/flp', webSocketDebuggerUrl: 'ws://s' });
+  assert.deepEqual(await edge.showTab(target, matches), { reused: true });
+  assert.deepEqual(calls.splice(0), [['ws://s', 'Page.navigate', { url: target }], ['Target.activateTarget', { targetId: 's' }]]);
+  // YATS-Edge läuft nicht: mit genau dieser Seite starten
+  edge.running.mock.mockImplementation(async () => false);
+  assert.deepEqual(await edge.showTab(target, matches), { reused: false });
+  assert.deepEqual(calls.splice(0), [['ensureEdge', [target]]]);
+  assert.equal(await edge.loginState(), 'login');
+  assert.equal(await sf.loginState(sf.config({ ...require('../config.example.json').successFactors, enabled: true })), 'login');
+
+  // SuccessFactors: Anmeldeseite derselben Company wiederverwenden, fremde Company nicht
+  edge.running.mock.mockImplementation(async () => true);
+  const cfg = sf.config({ ...require('../config.example.json').successFactors, enabled: true });
+  tabs = [{ id: 'f', url: 'https://login.example.com/login?company=anderefirma', webSocketDebuggerUrl: 'ws://f' },
+    { id: 'o', url: 'https://login.example.com/login?company=examplecorp', webSocketDebuggerUrl: 'ws://o' }];
+  assert.deepEqual(await sf.showLogin(cfg), { reused: true });
+  assert.deepEqual(calls.splice(0), [['Target.activateTarget', { targetId: 'o' }]]);
+  tabs.push({ id: 's', url: 'https://sf.example.com/sf/home', webSocketDebuggerUrl: 'ws://s' });
+  assert.deepEqual(await sf.showLogin(cfg), { reused: true });
+  assert.deepEqual(calls.splice(0), [['ws://s', 'Page.navigate', { url: cfg.page }], ['Target.activateTarget', { targetId: 's' }]]);
+});
+
+test('Sitzungs-API: nur eingerichtete Systeme, nicht während eines Syncs', async t => {
+  const url = await startServer(t, ['-e', `
+    const data = require('./lib/data');
+    data.settings.sap = { ...data.settings.sap, enabled: true }; data.sfEnabled = false;
+    const edge = require('./tools/sap-edge');
+    let state = 'login';
+    edge.loginState = async () => state;
+    edge.showLaunchpad = async () => { state = 'ok'; return { reused: false }; };
+    require('./server');
+  `]);
+  assert.deepEqual(await (await fetch(url + 'session?kind=sap')).json(), { state: 'login' });
+  const opened = await fetch(url + 'session/open', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: 'sap' }) });
+  assert.deepEqual([opened.status, await opened.json()], [200, { reused: false }]);
+  assert.deepEqual(await (await fetch(url + 'session?kind=sap')).json(), { state: 'ok' });
+  for (const kind of ['sf', 'x']) {
+    const response = await fetch(url + 'session?kind=' + kind);
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /nicht eingerichtet/);
+  }
 });
 
 test('ensureEdge meldet ein laufendes YATS-Profil ohne erreichbaren Port, statt Edge erneut zu starten', async t => {

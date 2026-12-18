@@ -38,6 +38,11 @@ async function checkSync() {
   assert.equal(nodes.sfSync.hidden, true);
   run('ui.sfEnabled = false; showStatus({ needsInitialization: false })');
   run('state.weekStart = new Date(2026, 11, 28)');
+  // Anmeldung bei Bedarf: erst prüfen (nur lesend); hier ist die Sitzung schon da, es öffnet sich kein Tab
+  Object.assign(context, { setTimeout, clearTimeout });
+  let sessions = [], opened = [];
+  run('fn => sessionState = fn')(async kind => { sessions.push(kind); return 'ok'; });
+  run('fn => openLogin = fn')(async kind => { opened.push(kind); return { reused: false }; });
   const row = { date: '2026-01-02', hours: 1, target: 'Test', text: 'A; "B"\n<img>', problems: [] };
   for (const mode of ['empty', 'blocked', 'success', 'failed', 'timeout', 'unconfirmed', 'changed']) {
     const calls = [];
@@ -66,6 +71,67 @@ async function checkSync() {
     assert.equal(nodes.sapSync.disabled, false);
     if (mode === 'timeout') assert.match(saved.message, /unklar/);
   }
+  assert.deepEqual([sessions.length, opened.length], [7, 0]);
+
+  // Ohne Sitzung: Launchpad-Tab einmal öffnen, Hinweis mit „Abbrechen“, regelmäßig prüfen, danach startet der Sync von selbst
+  let polls, saved;
+  const states = (list, onPoll = noop) => {
+    polls = 0; sessions = []; opened = [];
+    run('fn => sessionState = fn')(async kind => {
+      sessions.push(kind);
+      if (polls && list[Math.min(polls - 1, list.length - 1)] !== 'ok') assert.equal(nodes.sapBusyActions.hidden, false);
+      onPoll(polls);
+      return list[Math.min(polls++, list.length - 1)];
+    });
+  };
+  const synced = [];
+  run('fn => sapLogStore = fn')(async record => { saved = structuredClone(record); return 1; });
+  run('fn => sapCall = fn')(async (url, body) => {
+    assert.equal(nodes.sapBusyActions.hidden, true);
+    synced.push(url);
+    return url === '/api/sap/sync' ? { ...body, results: [] } : { nothing: true };
+  });
+  run('loginWait.interval = 1');
+  states(['login', 'login', 'ok']);
+  await nodes.sapSync.onclick();
+  assert.deepEqual([opened, sessions, synced], [['sap'], ['sap', 'sap', 'sap'], ['/api/sap/sync', '/api/sap/transfer']]);
+  assert.equal(saved.message, 'Nichts zu übertragen.');
+  assert.match(nodes.sapBusyText.textContent, /Änderungen werden geprüft/);
+  // Abbrechen während des Wartens: sofort Schluss, kein Sync, keine Warnung
+  run('loginWait.interval = 60000');
+  synced.length = 0;
+  states(['login']);
+  run('fn => openLogin = fn')(async kind => { opened.push(kind); setImmediate(() => nodes.sapBusyCancel.onclick()); });
+  const started = Date.now();
+  await nodes.sapSync.onclick();
+  assert.ok(Date.now() - started < 5000);
+  assert.deepEqual([opened, sessions, synced], [['sap'], ['sap'], []]);
+  assert.equal(saved.message, 'SAP-Sync nicht gestartet: Anmeldung abgebrochen.');
+  assert.equal(saved.warning, false);
+  assert.equal(nodes.sapBusy.open, false);
+  assert.equal(nodes.sapBusyActions.hidden, true);
+  assert.equal(nodes.sapSync.disabled, false);
+  // Abbrechen, während eine Prüfung läuft: deren Ergebnis zählt nicht mehr
+  run('fn => openLogin = fn')(async kind => { opened.push(kind); });
+  run('loginWait.interval = 1');
+  states(['login', 'ok'], n => n === 1 && nodes.sapBusyCancel.onclick());
+  await nodes.sapSync.onclick();
+  assert.deepEqual([sessions.length, synced], [2, []]);
+  assert.match(saved.message, /abgebrochen/);
+  // Zeitlimit: kein Endlos-Polling
+  run('loginWait.timeout = 0');
+  states(['login']);
+  await nodes.sapSync.onclick();
+  assert.deepEqual([sessions.length, synced], [2, []]);
+  assert.match(saved.message, /^SAP-Sync nicht gestartet: Keine Anmeldung bei SAP-Launchpad innerhalb/);
+  run('loginWait.timeout = 5 * 60000');
+  // Prüfung schlägt fehl (z. B. kein VPN): Fehlermeldung, kein Tab, kein Sync
+  run('fn => sessionState = fn')(async () => { throw new Error('SAP nicht erreichbar. Netzwerk bzw. VPN prüfen.'); });
+  opened = [];
+  await nodes.sapSync.onclick();
+  assert.deepEqual([opened, synced], [[], []]);
+  assert.equal(saved.message, 'Nicht gesendet: SAP nicht erreichbar. Netzwerk bzw. VPN prüfen.');
+  states(['ok']);
   // Rollstunden-Sync: dieselbe Busy-Anzeige, beide Knöpfe gesperrt, refreshExternal pausiert
   run('ui.sfEnabled = true; showStatus({ needsInitialization: false })');
   let release, fetches = 0, message;
@@ -99,6 +165,19 @@ async function checkSync() {
   await nodes.sfSync.onclick();
   assert.equal(nodes.sapBusy.open, false);
   assert.equal(message, 'Rollstunden nicht abgeglichen: Keine Sitzung');
+  // Rollstunden-Sync ohne SuccessFactors-Sitzung: SF-Tab erst jetzt öffnen, warten, dann lesen; Abbrechen liest nichts
+  let reads = 0;
+  run('fn => sapCall = fn')(async url => { assert.equal(url, '/api/sf/rollstunden'); reads++; return { postings: 0, balance: 0 }; });
+  states(['login', 'ok']);
+  await nodes.sfSync.onclick();
+  assert.deepEqual([opened, sessions, reads], [['sf'], ['sf', 'sf'], 1]);
+  assert.match(message, /^0 genehmigte Rollstunden-Buchung/);
+  states(['login'], n => n === 1 && nodes.sapBusyCancel.onclick());
+  await nodes.sfSync.onclick();
+  assert.deepEqual([opened, reads], [['sf'], 1]);
+  assert.equal(message, 'Rollstunden nicht abgeglichen: Anmeldung abgebrochen.');
+  assert.equal(nodes.sapBusy.open, false);
+  assert.equal(nodes.sfSync.disabled, false);
   // Erstinitialisierung gibt es nur noch auf dem Startscreen (setup.js)
   assert.doesNotMatch(read('index.html') + read('app.js'), /sapInit|initDialog|\/api\/sap\/initialize/);
 }

@@ -98,6 +98,17 @@ async function connect(cfg) {
   return s;
 }
 
+// SuccessFactors-Sitzung ohne Nebenwirkung prüfen (nur GET): 'ok' oder 'login'
+async function loginState(cfg = config()) {
+  if (!await edge.running()) return 'login';
+  return await module.exports.session(cfg) ? 'ok' : 'login';
+}
+// SuccessFactors zum Anmelden zeigen: vorhandener SF-Tab, sonst Anmeldeseite mit derselben Company ID, sonst neuer Tab
+function showLogin(cfg = config()) {
+  return edge.showTab(cfg.page, [url => url.origin === cfg.origin,
+    url => ['company', 'bplte_company'].some(p => url.searchParams.get(p) === cfg.companyId)]);
+}
+
 async function odata(cfg, s, resource) {
   const url = new URL(`${cfg.origin}/odata/v2/restricted/${resource}&$format=json`);
   if (url.origin !== cfg.origin) throw Error('Ungültiger SuccessFactors-Ursprung.');
@@ -150,7 +161,7 @@ async function sync(fetchImpl = fetchRollstunden) {
   return (await data.change(data.revision(), () => apply(result))).result;
 }
 
-module.exports = { config, pageInfo, mapPosting, toRows, mergeRows, apply, sync, fetchRollstunden, LOGIN };
+module.exports = { config, pageInfo, mapPosting, toRows, mergeRows, apply, sync, fetchRollstunden, LOGIN, session, loginState, showLogin };
 
 if (require.main === module) {
   (async () => {

@@ -108,14 +108,37 @@ const findLaunchpad = (port = edgePort()) => findTab(url => FLP.test(url.pathnam
 // angemeldete SuccessFactors-Seite bzw. Anmeldeadresse mit eindeutiger Company ID (company=…)
 const findSuccessFactors = (port = edgePort()) => findTab(url => !!fromSuccessFactors(url.href), port);
 
+// Auf dem DevTools-Port lauscht ein anderer Prozess als Edge: nicht mit ihm sprechen, klar melden.
+const FOREIGN = port => Object.assign(Error(`Auf 127.0.0.1:${port} lauscht ein anderer Prozess, nicht das YATS-Edge. ` +
+  'Diesen Prozess beenden oder in config.json unter „sap“ einen anderen „edgeDebugPort“ eintragen, dann YATS mit ' +
+  'start.cmd neu öffnen.'), { status: 503, foreign: true });
+
+// Kennung des DevTools-Endpunkts; nur ein Edge (Browser „Edg/…“, WebSocket auf genau diesem Port) zählt.
+async function version(port = debugPort()) {
+  let res;
+  try { res = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(2000) }); }
+  catch (e) {
+    if (e.cause?.code === 'ECONNREFUSED') throw Error(`Auf 127.0.0.1:${port} läuft kein YATS-Edge.`);
+    throw e; // z. B. Zeitüberschreitung: wie bisher „läuft nicht“
+  }
+  const v = await res.json().catch(() => null);
+  const ws = typeof v?.webSocketDebuggerUrl === 'string' ? v.webSocketDebuggerUrl : '';
+  if (!res.ok || !/^(Headless)?Edg\//.test(v?.Browser) || !ws.startsWith(`ws://127.0.0.1:${port}/devtools/browser/`))
+    throw FOREIGN(port);
+  return v;
+}
+
+// Weitere DevTools-Pfade erst, wenn dort wirklich Edge antwortet
 async function devtools(pathname, options = {}, port = debugPort()) {
+  const v = await module.exports.version(port);
+  if (pathname === '/json/version') return v;
   const r = await fetch(`http://127.0.0.1:${port}${pathname}`, { ...options, signal: AbortSignal.timeout(2000) });
   return r.json();
 }
 
-// Läuft das eigene Edge mit DevTools-Port?
+// Läuft das eigene Edge mit DevTools-Port? Ein fremder Prozess auf dem Port ist ein Fehler, kein „läuft nicht“.
 async function running(port = debugPort()) {
-  try { await devtools('/json/version', {}, port); return true; } catch { return false; }
+  try { await devtools('/json/version', {}, port); return true; } catch (e) { if (e.foreign) throw e; return false; }
 }
 
 // Läuft irgendein Edge mit dem YATS-Profil? Edge hält „lockfile“ im Profil exklusiv offen (nur Lesen geteilt).
@@ -133,23 +156,30 @@ function edgeArgs(urls, port = debugPort()) {
     `--user-data-dir=${PROFILE}`, '--no-first-run', '--no-default-browser-check', ...urls];
 }
 
+// Gespeicherte Tabs der letzten Sitzung verwerfen, sonst stellt Edge sie beim Start wieder her (z. B. SuccessFactors).
+// Neuere Edge-Versionen speichern sie zusätzlich verschlüsselt in „Sessions_Encrypted“. Nur das YATS-Profil.
+function forgetTabs(dir = PROFILE) {
+  for (const name of ['Sessions', 'Sessions_Encrypted'])
+    fs.rmSync(path.join(dir, 'Default', name), { recursive: true, force: true });
+}
+
 const NO_PORT = port => `Das YATS-Edge-Fenster läuft ohne DevTools-Port ${port}. Bitte alle YATS-Edge-Fenster schließen, ` +
   'YATS mit start.cmd erneut öffnen und es noch einmal versuchen.';
 
 // Edge mit eigenem Profil starten (falls nicht schon offen). Das Fenster bleibt nach dem Skript offen.
 async function ensureEdge(urls = [config().launchpad]) {
-  try { return await devtools('/json/version'); } catch { /* läuft nicht */ }
+  try { return await devtools('/json/version'); } catch (e) { if (e.foreign) throw e; /* läuft nicht */ }
   // Ein zweiter Start mit demselben Profil würde nur an das laufende Edge weitergeleitet; der Port käme nie.
   if (module.exports.profileRunning()) throw new Error(NO_PORT(debugPort()));
   const exe = EDGE();
   if (!exe) throw new Error('msedge.exe nicht gefunden');
   fs.mkdirSync(PROFILE, { recursive: true });
-  // gespeicherte Tabs der letzten Sitzung verwerfen (sonst stellt Edge sie wieder her)
-  fs.rmSync(path.join(PROFILE, 'Default', 'Sessions'), { recursive: true, force: true });
+  forgetTabs();
   spawn(exe, edgeArgs(urls), { detached: true, stdio: 'ignore' }).unref();
   for (let i = 0; i < 40; i++) {
     await sleep(500);
-    try { const v = await devtools('/json/version'); v.started = true; return v; } catch { /* noch nicht */ }
+    try { const v = await devtools('/json/version'); v.started = true; return v; }
+    catch (e) { if (e.foreign) throw e; /* noch nicht */ }
   }
   throw new Error('Edge startet nicht (DevTools-Port ' + debugPort() + ')');
 }
@@ -193,10 +223,39 @@ async function openTab(kind, address) {
   const url = new URL(String(address).trim()).href;
   const port = edgePort();
   try { await module.exports.cdp('Target.createTarget', { url }, port); }
-  catch {
+  catch (e) {
+    if (e.foreign) throw e;
     throw Object.assign(Error(`YATS-Edge nicht erreichbar (DevTools-Port ${port}). YATS mit start.cmd öffnen und erneut versuchen.`),
       { status: 503 });
   }
+}
+
+// Anmeldung bei Bedarf (SAP-Sync, Rollstunden-Sync): passenden Tab im YATS-Edge nach vorne holen statt einen zweiten zu
+// öffnen, sonst neuer Tab; läuft das YATS-Edge nicht, startet es mit genau dieser Seite. matches: Prüfungen in Rangfolge.
+// Ein Tab auf dem Zielursprung wird neu geladen (Single Sign-on meldet oft still an), eine offene Anmeldeseite bleibt.
+// Nur Navigation, kein Skript in der Seite. Ergebnis: { reused }
+async function showTab(url, matches) {
+  const edge = module.exports;
+  if (!await edge.running()) { await edge.ensureEdge([url]); return { reused: false }; }
+  const tabs = await edge.pages();
+  const tab = matches.map(match => tabs.find(t => { try { return match(new URL(t.url)); } catch { return false; } })).find(Boolean);
+  if (!tab) { await edge.cdp('Target.createTarget', { url }); return { reused: false }; }
+  const target = new URL(url), current = new URL(tab.url);
+  if (current.origin === target.origin && !/\/login\b/i.test(current.pathname))
+    await edge.send(tab.webSocketDebuggerUrl, 'Page.navigate', { url });
+  await edge.cdp('Target.activateTarget', { targetId: tab.id });
+  return { reused: true };
+}
+
+// SAP-Sitzung ohne Nebenwirkung prüfen (nur GET): 'ok' oder 'login'. Fehlender Dienst bleibt ein ServiceError.
+async function loginState() {
+  if (!await module.exports.running()) return 'login';
+  return await check() === 'ok' ? 'ok' : 'login';
+}
+// Launchpad zum Anmelden zeigen: vorhandener SAP-Tab, sonst offene Microsoft-Anmeldung, sonst neuer Tab
+function showLaunchpad() {
+  const { origin, launchpad } = config();
+  return showTab(launchpad, [url => url.origin === origin, url => LOGIN_PAGE.test(url.href)]);
 }
 
 // Cookie-Krug nur im Speicher: Cookies des SAP-Hosts aus Edge plus alles, was SAP in diesem Lauf neu setzt
@@ -272,7 +331,8 @@ async function session({ origin, client }, port = edgePort()) {
   try {
     tabs = (await devtools('/json/list', {}, port)).filter(t => t.type === 'page').map(t => t.url);
     ({ cookies } = await cdp('Storage.getCookies', {}, port));
-  } catch {
+  } catch (e) {
+    if (e.foreign) throw e;
     throw Object.assign(Error(`YATS-Edge nicht erreichbar (DevTools-Port ${port}). YATS mit start.cmd öffnen und erneut versuchen.`),
       { status: 503 });
   }
@@ -349,8 +409,9 @@ async function closeEdge() {
   return true;
 }
 
-module.exports = { PROFILE, defaultPort, NO_PORT, profileRunning, fromLaunchpad, findLaunchpad, config, connect, get, batch, parseBatch, request, running, edgeArgs, closeEdge, forHost, SessionError,
-  ServiceError, LOGIN, KINDS, session, edgePort, ensureEdge, devtools, send, cdp, pages, debugPort, fromSuccessFactors, findSuccessFactors, openTab };
+module.exports = { PROFILE, defaultPort, NO_PORT, profileRunning, forgetTabs, fromLaunchpad, findLaunchpad, config, connect, get, batch, parseBatch, request, running, edgeArgs, closeEdge, forHost, SessionError,
+  ServiceError, LOGIN, KINDS, session, edgePort, ensureEdge, devtools, send, cdp, pages, debugPort, fromSuccessFactors, findSuccessFactors, openTab,
+  showTab, loginState, showLaunchpad, version, FOREIGN };
 
 if (require.main === module) {
   (async () => {

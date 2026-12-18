@@ -1,6 +1,8 @@
 // YATS ⇄ SAP „My Timesheet“ direkt aus Node – ohne JavaScript in der SAP-Seite.
+// Sitzung: eigenes Edge-Fenster (tools/sap-edge.js), Anmeldung dort selbst am Launchpad.
 // Der Server nutzt dieselben Funktionen für den Knopf „SAP-Sync“ (POST /api/sap/sync, /api/sap/transfer).
 //
+//   node tools/sap.js session [--wait SEK]      Edge starten/prüfen (bei 'login' im Edge-Fenster anmelden)
 //   node tools/sap.js sync [FROM TO] [--check]  SAP lesen und monatsweise abgleichen.
 //                                               Standard: Montag der Vorwoche bis Sonntag der nächsten Woche.
 //                                               --check: nur abgleichen (Abweichungen je Buchung), nichts posten.
@@ -13,6 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const data = require('../lib/data');
 const store = require('../lib/store');
+const edge = require('./sap-edge');
 const api = require('./sap-api');
 const { buildLines } = require('./sap-write-lines');
 
@@ -106,13 +109,18 @@ async function transfer(submit) {
     deleted: ok.filter(r => r.delete).map(r => r.id), failed: results.filter(r => r.ok === false).length, marked, resync };
 }
 
-module.exports = { sync, transfer, refreshProjects, defaultRange };
+module.exports = { connect: edge.connect, sync, transfer, refreshProjects, defaultRange, SessionError: edge.SessionError };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
   const cmd = args[0];
   const out = o => process.stdout.write(JSON.stringify(o, null, 1) + '\n');
-  data.change(data.revision(), async () => {
+  if (cmd === 'session') {
+    require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'sap-edge.js'), ...args.slice(1)], { stdio: 'inherit' });
+    return;
+  }
+  if (!['sync', 'transfer'].includes(cmd)) { console.error('Unbekannter Befehl: ' + cmd); process.exit(2); }
+  edge.connect().then(() => data.change(data.revision(), async () => {
     if (cmd === 'sync') {
       const [from, to] = args[1] && /^\d{4}-\d\d-\d\d$/.test(args[1]) ? [args[1], args[2]] : [];
       out(await sync(from, to, { check: args.includes('--check') }));
@@ -123,5 +131,5 @@ if (require.main === module) {
     } else {
       console.error('Unbekannter Befehl: ' + cmd); process.exitCode = 2;
     }
-  }).catch(e => { console.error(e.message); process.exitCode = 1; });
+  })).catch(e => { console.error(e.message); process.exitCode = 1; });
 }

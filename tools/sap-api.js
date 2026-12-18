@@ -1,11 +1,11 @@
-// Lesen und Schreiben im konfigurierten OData-Dienst direkt aus Node.
+// Lesen und Schreiben im konfigurierten OData-Dienst direkt aus Node (Sitzung über tools/sap-edge.js).
 // Nachbau dessen, was die App selbst tut (Zeiterfassung):
 //   Personalnummer   ConcurrentEmploymentSet (Standard-Zuordnung)
 //   Projektstruktur  WizardProjectMetaSet (SelectedMonth 'JJJJMM01', SelectedEmployee) wie __getProjectWizard_V2
 //   Buchungen        WorkCalendarCollection?$expand=TimeEntries
 //   Schreiben        TimeEntryCollection per $batch (C/U/D, AllowRelease "X") wie onSendApproval
 'use strict';
-const sap = require('./sap-http');
+const sap = require('./sap-edge');
 const { sap: config } = require('../lib/data').settings;
 
 const dt = s => `datetime'${s}T00:00:00'`;
@@ -196,7 +196,8 @@ async function prepare({ lines = [], deletes = [], updates = [] }) {
     if (rel.RELEASED || (rel.results && rel.results.some(x => x.RELEASED))) { r.problems.push('Projekt für diesen Tag bereits abgerechnet/gesperrt'); continue; }
 
     const rec = recordTemplate(empID);
-    const kind = team.Lstar === config.partTimeRole ? 'Teilzeit' : line.kind;
+    const kind = team.Lstar === config.partTimeRole || line.kind === 'Teilzeit' ? 'Teilzeit'
+      : line.kind === 'Reise' ? 'Reise' : line.billable ? 'fakturiert' : 'nicht fakturiert';
     const awart = Object.keys(config.kinds).find(code => config.kinds[code] === kind);
     if (!awart) { r.problems.push('Zuordnung der Stundenart fehlt.'); continue; }
     const f = rec.TimeEntryDataFields;
@@ -275,7 +276,13 @@ async function submit(records) {
     body: { __metadata: { type: config.entityType }, ...rec } })));
   const failed = parts.find(p => p.status >= 400);
   if (failed) {
-    return { submitted: false, reason: `SAP hat den Stapel abgelehnt (HTTP ${failed.status}).` };
+    let msg = `HTTP ${failed.status}`;
+    try {
+      const err = JSON.parse(failed.raw).error;
+      msg = err.innererror && err.innererror.errordetails && err.innererror.errordetails.length
+        ? err.innererror.errordetails.map(d => `${d.severity}: ${d.message}`).join(' | ') : err.message.value;
+    } catch { /* keine Details */ }
+    return { submitted: false, reason: 'SAP hat den Stapel abgelehnt: ' + msg };
   }
   if (parts.some(p => p.data && p.data.ErrorMsg === 'APPBLOCKED'))
     return { submitted: false, reason: 'APPBLOCKED – App gesperrt (z. B. Monatsabschluss), nichts gebucht.' };

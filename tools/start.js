@@ -26,8 +26,16 @@ async function start() {
   const exe = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles].filter(Boolean)
     .map(base => path.join(base, 'Microsoft', 'Edge', 'Application', 'msedge.exe')).find(p => fs.existsSync(p));
   if (!exe) throw Error('Bitte http://localhost:4711/ im Browser öffnen.');
-  const edge = spawn(exe, [`--user-data-dir=${path.join(process.env.LOCALAPPDATA, 'yats', 'sap-edge')}`,
-    '--no-first-run', 'http://localhost:4711/'], { stdio: 'ignore', detached: true });
-  edge.unref();
+  const home = 'http://localhost:4711/';
+  let args = [`--user-data-dir=${path.join(process.env.LOCALAPPDATA, 'yats', 'sap-edge')}`, '--no-first-run', home];
+  // Mit SAP: eigenes Edge mit DevTools-Port (nur 127.0.0.1) und Launchpad; läuft es schon, nur YATS als Tab öffnen.
+  if (require('../lib/data').sapEnabled) {
+    const sap = require('./sap-edge');
+    if (!await sap.running()) {
+      fs.rmSync(path.join(sap.PROFILE, 'Default', 'Sessions'), { recursive: true, force: true });
+      args = sap.edgeArgs([home, sap.config().launchpad]);
+    }
+  }
+  spawn(exe, args, { stdio: 'ignore', detached: true }).unref();
 }
 start().catch(e => { console.error(e.message); process.exitCode = 1; });

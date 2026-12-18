@@ -1396,7 +1396,8 @@ $('powerOff').onclick = async () => {
     ? `<p class="sap-bad">Noch nicht in SAP: ${open.length} Buchung(en)${hours ? ', ' + sapH(hours) + ' neu' : ''}. Sie bleiben lokal gespeichert und können beim nächsten Mal übertragen werden.</p>`
     : '<p>Alles ist in SAP.</p>';
   if (saveError) { toast(saveError); return; }
-  if (!await confirmShutdown(note + '<p>Lokalen Server beenden?</p>')) return;
+  if (!await confirmShutdown(note + (ui.sapEnabled ? '<p>Lokalen Server und das SAP-Edge (mit Launchpad) beenden?</p>'
+    : '<p>Lokalen Server beenden?</p>'))) return;
   try {
     const r = await fetch('/api/shutdown', { method: 'POST', headers: { 'X-YATS': 'shutdown' } });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);

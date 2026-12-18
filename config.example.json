@@ -6,12 +6,14 @@
   ],
   "sap": {
     "enabled": false,
-    "origin": "https://sap.example.invalid",
+    "origin": "https://sap.example.com",
     "client": "100",
     "language": "DE",
-    "timesheetService": "/odata/demo/",
-    "employeeService": "/odata/people/",
-    "entityType": "Demo.TimeEntry",
+    "timesheetService": "/sap/opu/odata/sap/Z_TIMESHEET_SRV/",
+    "employeeService": "/sap/opu/odata/sap/Z_EMPLOYEE_SRV/",
+    "entityType": "Z_TIMESHEET_SRV.TimeEntry",
+    "appHash": "ZTimeEntry-manage",
+    "edgeDebugPort": 9222,
     "partTimeRole": "PART",
     "kinds": { "9001": "fakturiert", "9002": "nicht fakturiert", "9003": "Reise", "9004": "Teilzeit" }
   }

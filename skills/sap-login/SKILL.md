@@ -1,7 +1,8 @@
 ---
 name: sap-login
-description: Voraussetzungen für den autorisierten SAP-API-Zugang von YATS erklären.
+description: Die SAP-Anmeldung von YATS ?ber das eigene Edge-Profil begleiten.
 ---
 
-Auf die interne Einrichtung gemäß `docs/sap-sync.md` verweisen. Keine Geheimnisse erfragen,
-ausgeben oder speichern. Keine Browserprofile oder Sitzungen übernehmen.
+`docs/sap-sync.md` beachten. Mit `node tools/sap.js session` den Zustand pr?fen; bei `login` meldet sich
+der Benutzer selbst im ge?ffneten Edge-Fenster am Launchpad an (`--wait 120` wartet darauf).
+Keine Zugangsdaten erfragen. Cookies und Sitzungswerte nie ausgeben, loggen oder speichern.

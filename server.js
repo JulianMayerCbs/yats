@@ -26,7 +26,15 @@ async function modify(route, body) {
   if (route === 'POST /api/sap/sync' || route === 'POST /api/sap/transfer') {
     if (!data.sapEnabled) throw Error('SAP ist nicht eingerichtet.');
     const sap = require('./tools/sap');
-    return route.endsWith('/sync') ? sap.sync(body.from, body.to) : sap.transfer(body.submit === true);
+    try {
+      await sap.connect();
+      return await (route.endsWith('/sync') ? sap.sync(body.from, body.to) : sap.transfer(body.submit === true));
+    } catch (err) {
+      console.error(new Date().toLocaleTimeString('de-DE'), route, err.message);
+      if (err.status || typeof err.code === 'string') throw err;
+      throw Object.assign(Error(err.name === 'TimeoutError' ? 'SAP antwortet nicht (Zeitüberschreitung).' : err.message),
+        { status: 502 });
+    }
   }
   return api.update(route, body);
 }
@@ -61,7 +69,10 @@ const server = http.createServer(async (req, res) => {
     if (busy) return send(409, { error: 'Änderung läuft. Bitte neu laden.' });
     if (route === 'POST /api/shutdown' && req.headers['x-yats'] === 'shutdown') {
       server.close();
-      return send(200, { ok: true });
+      send(200, { ok: true });
+      // wie zuvor: das eigene SAP-Edge (mit dem Launchpad) mit schließen
+      if (data.sapEnabled) setTimeout(() => require('./tools/sap-edge').closeEdge().catch(() => null), 300);
+      return;
     }
     if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(415, { error: 'JSON erwartet.' });
     let text = '';

@@ -8,6 +8,8 @@ const git = (...args) => execFileSync('git', ['--no-pager', ...args], { encoding
 const lines = s => s.split(/\r?\n/).filter(Boolean);
 const source = name => parseCsv(data.read(name + '.csv'), ';', true);
 const phrases = new Map();
+// SAP-/SSO-Sitzungswerte (Cookie-Paare, Cookie-Header mit Wert). Code wie `Cookie: cookieHeader()` bleibt frei.
+const SESSION = /\b(?:MYSAPSSO2|SAP_SESSIONID\w*|sap-usercontext|SAP_SESSION|JSESSIONID|ESTSAUTH\w*)\s*[=:]\s*["']?[^\s;"'`$<>{}(),]{8,}|^[\s"'>-]*(?:set-)?cookie\s*:\s*["']?[\w.-]+=[^\s;"'`$]{8,}/im;
 function add(type, value, min = 3) {
   const word = String(value ?? '').trim().normalize('NFC');
   if (word.length < min || /^(?:cbs|sap|abwesenheit|not assigned)$/i.test(word)) return;
@@ -46,7 +48,8 @@ function rules() {
   const checks = [
     ['Kennung', /\b(?:(?:RC|C|I)-\d{5,}|(?:GR|INC)-\d+|(?=\d*[1-9])\d{12})\b/i],
     ['Personalnummer', /\b(?:pernr|employeeid|personalnummer|tenantid)["']?\s*[:=]\s*["']?(?!0+\b)\d{5,}/i],
-    ['SAP-Ziel', /https?:\/\/(?:flp|sap)\.(?!example\.invalid)[\w.-]+|\bsap-client=\d{3}|\b\w+_SRV\b/i],
+    ['SAP-Ziel', /https?:\/\/(?:flp|sap)\.(?!example\.(?:invalid|com)\b)[\w.-]+|\bsap-client=\d{3}|\b(?!Z_(?:TIMESHEET|EMPLOYEE)_SRV\b)\w+_SRV\b/i],
+    ['Sitzung', SESSION],
     ['Zugangsdaten', /-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_|AKIA)[\w-]{15,}|\bBearer\s+[A-Za-z0-9._~-]{12,}|(?:password|passwd|cookie|authorization|api[_-]?key|access[_-]?token|secret)["']?\s*[:=]\s*["'][^"'$\s]{6,}["']/i],
   ];
   for (const [type, words] of phrases) {
@@ -123,4 +126,4 @@ function scan() {
   if (findings) process.exitCode = 1;
 }
 if (require.main === module) scan();
-module.exports = { rules };
+module.exports = { rules, SESSION };

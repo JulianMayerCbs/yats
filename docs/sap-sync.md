@@ -1,20 +1,42 @@
 # SAP-Sync
 
-Nur für dafür freigegebene OData-v2-Systeme. Ein Administrator muss API-Zugriff, Entitäten und
-Text-/Stundenarten-Mapping bestätigen. Keine Browser-Sitzung übernehmen. Keine Anmeldung über Pages.
+Gleicht YATS mit den eigenen Zeiteintr?gen in SAP ab (OData v2). Nur f?r das eigene SAP-Konto auf dem
+eigenen Rechner verwenden.
 
-Im **externen** `config.json` unter `sap`: HTTPS-Ursprung `origin`, `client` als dreistelliger Text,
-`language`, relative Dienstpfade `employeeService` und `timesheetService` (jeweils mit führendem und
-abschließendem Schrägstrich), `entityType`, `partTimeRole`, `kinds` (Code → Stundenart) und `enabled`.
-Nur mit `enabled: true`, passendem `YATS_SAP_ORIGIN` und einem vom Arbeitgeber für diesen Dienst
-bereitgestellten, kurzlebigen `YATS_SAP_ACCESS_TOKEN` im Serverprozess ist der Knopf verfügbar.
-Keine Zugangsdaten in Dateien, Shell-Historie oder Logs ablegen. Nach Wechsel des Benutzers neu starten.
-Ein reiner Browser-SSO-Zugang reicht nicht; das Ziel muss OAuth und CSRF für diese API unterstützen.
+## Anmeldung ?ber das eigene Edge-Profil
+
+`start.cmd` startet bei aktivem SAP ein separates Edge-Profil unter `%LOCALAPPDATA%\yats\sap-edge`
+mit DevTools-Port (nur `127.0.0.1`) und ?ffnet YATS und das SAP-Launchpad. Dort meldet man sich
+selbst regul?r per SSO an. `tools/sap-edge.js` liest die Sitzung dieses Profils zur Laufzeit ?ber den
+lokalen DevTools-Port aus und h?lt sie **nur im Speicher**. Sitzungswerte werden nie geloggt, ausgegeben
+oder in Dateien, Tests oder den Datenordner geschrieben; `tools/check-public.js` blockiert sie zus?tzlich.
+Ist die Sitzung abgelaufen, meldet der Sync-Knopf das (HTTP 401) und ?ffnet das Launchpad erneut.
+`node tools/sap.js session [--wait SEK]` startet bzw. pr?ft die Sitzung von der Kommandozeile.
+Der Ausknopf schlie?t bei aktivem SAP auch dieses Edge.
+
+## Konfiguration
+
+Im **externen** `config.json` unter `sap`:
+
+| Schl?ssel | Bedeutung |
+|---|---|
+| `enabled` | `true` zeigt den Sync-Knopf |
+| `origin` | HTTPS-Ursprung des SAP-Systems |
+| `client`, `language` | Mandant (dreistellig, als Text) und Anmeldesprache |
+| `timesheetService`, `employeeService` | relative Dienstpfade mit f?hrendem und abschlie?endem `/` |
+| `entityType` | Entit?tstyp der Zeiteintr?ge |
+| `appHash` | Launchpad-Ziel der Zeiterfassungs-App |
+| `edgeDebugPort` | lokaler DevTools-Port des eigenen Edge-Profils (1024?65535) |
+| `partTimeRole`, `kinds` | Teilzeit-Leistungsart und Code ? Stundenart |
+
+Beispielwerte ohne echtes System: `config.example.json`. Nach ?nderungen am `config.json` YATS neu starten.
+
+## Ablauf
 
 `node tools/sap.js sync --check` liest SAP zum Vergleich. `sync` aktualisiert auch die lokalen Projekte,
-Kalender und Buchungen für Vorwoche bis Folgewoche. `transfer` prüft nur, `transfer --submit` schreibt
-die vorgemerkten Änderungen nach erneuter Prüfung und gleicht die betroffenen Tage ab.
-Der **SAP-Sync-Knopf führt alle Schritte einschließlich Anlegen, Ändern und Löschen aus**.
-Bei unklarer Antwort zuerst den tatsächlichen Stand prüfen, nie blind erneut senden.
-Die lokale Sendesperre in `%LOCALAPPDATA%\yats\sap-sent.json` nicht manuell zurücksetzen.
-Der Verlauf neuer UI-Läufe liegt im externen `sap-log.json`, nicht im Browser.
+Kalender und Buchungen f?r Vorwoche bis Folgewoche. `transfer` pr?ft nur, `transfer --submit` schreibt
+die vorgemerkten ?nderungen nach erneuter Pr?fung und gleicht die betroffenen Tage ab.
+Der **SAP-Sync-Knopf f?hrt alle Schritte einschlie?lich Anlegen, ?ndern und L?schen aus**.
+Bei unklarer Antwort zuerst den tats?chlichen Stand pr?fen, nie blind erneut senden.
+Die lokale Sendesperre in `%LOCALAPPDATA%\yats\sap-sent.json` nicht manuell zur?cksetzen.
+Der Verlauf neuer UI-L?ufe liegt im externen `sap-log.json`, nicht im Browser.

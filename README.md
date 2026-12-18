@@ -18,7 +18,7 @@ Node.js 24, keine Paketinstallation. Die öffentliche Demo läuft ausschließlic
    stattdessen `node tools\init-data.js --demo` verwenden. Bestehende Daten nicht initialisieren.
    Kontospezifische Einstellungen intern beziehen. `adminProject`, `travelKeywords` und `brands`
    (Suchtext und vier Hex-Farben) lokal pflegen, danach neu starten.
-4. `start.cmd` öffnet Edge mit einem separaten lokalen YATS-Profil, ohne Debugging oder SAP-Anmeldung.
+4. `start.cmd` öffnet Edge mit einem separaten lokalen YATS-Profil; bei aktivem SAP zusätzlich das Launchpad zur eigenen Anmeldung.
    Alternativ `node server.js` und <http://localhost:4711/> öffnen. Für die Taskleiste optional
    `.\install-shortcut.ps1` ausführen und den Startmenü-Eintrag anheften.
 

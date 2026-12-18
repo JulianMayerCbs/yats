@@ -90,8 +90,19 @@ test('UI-API speichert mit Revision und lehnt veraltetes PUT ab', async t => {
 });
 
 test('SAP-Antworten nur mit expliziter Bestätigung auswerten, ohne Netzzugriff', () => {
-  const { parseBatch } = require('../tools/sap-http');
+  const { parseBatch, forHost } = require('../tools/sap-edge');
   assert.throws(() => parseBatch('<html></html>'), /Bestätigung/);
   const response = '--mock\r\nHTTP/1.1 201 Created\r\nContent-Type: application/json\r\n\r\n{"d":{"RecRowNo":"1"}}\r\n--mock--';
   assert.equal(parseBatch(response)[0].data.RecRowNo, '1');
+  const cookies = ['.sap.example.com', 'sap.example.com', 'example.com.evil.test', 'ample.com', ''].map(domain => ({ domain }));
+  assert.deepEqual(forHost(cookies, 'sap.example.com').map(c => c.domain), ['.sap.example.com', 'sap.example.com']);
+});
+
+test('Datenschutzscan erkennt Sitzungswerte, aber keinen Code', () => {
+  const { SESSION } = require('../tools/check-public');
+  const value = 'x'.repeat(12);
+  for (const leak of [`MYSAP${'SSO2'}=${value}`, `SAP_SESSIONID_ABC_100=${value}`, `Cookie: a=${value}`, `set-cookie: sid=${value}; Path=/`])
+    assert.match(leak, SESSION);
+  for (const code of ['Cookie: cookieHeader(),', 'map(([k, v]) => `${k}=${v}`)', 'MYSAPSSO2 im Speicher', `Cookie: \${jar}`])
+    assert.doesNotMatch(code, SESSION);
 });

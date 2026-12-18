@@ -269,6 +269,77 @@ test('UI-API speichert mit Revision und lehnt veraltetes PUT ab', async t => {
   assert.equal(store.load().length, entries.length);
 });
 
+test('Kundenfarben: feste Palette, dann Goldener Winkel; vorhandene und Marken-Kunden bleiben unverändert', () => {
+  const colors = require('../lib/colors');
+  const brands = [{ match: 'Marke', colors: ['#ffffff', '#000000', '#123456', '#abcdef'] }];
+  const names = Array.from({ length: colors.PALETTE.length + 3 }, (_, i) => `Fantasie ${i}`);
+  const first = colors.assign({}, ['Fantasie Marke AG', ...names], brands);
+  assert.equal(first.added, true);
+  assert.equal(first.customers['Fantasie Marke AG'], undefined);
+  assert.deepEqual(names.slice(0, colors.PALETTE.length).map(n => first.customers[n].color), colors.PALETTE);
+  const extras = names.slice(colors.PALETTE.length).map(n => first.customers[n].color);
+  assert.equal(new Set(extras).size, 3);
+  assert.deepEqual(extras, [0, 1, 2].map(colors.extra));
+  for (const c of extras) assert.match(c, /^#[0-9a-f]{6}$/);
+  // stabil: neue Kunden davor ändern nichts an bestehenden Zuordnungen, freie Palettenfarben werden zuerst vergeben
+  const saved = { ...first.customers };
+  delete saved['Fantasie 1'];
+  const again = colors.assign(saved, ['Neu davor', ...names], brands);
+  for (const n of names) if (n !== 'Fantasie 1') assert.equal(again.customers[n].color, first.customers[n].color);
+  assert.equal(again.customers['Neu davor'].color, colors.PALETTE[1]);
+  assert.equal(colors.assign(again.customers, names, brands).added, false);
+  const similar = [{ match: 'Marke', colors: ['#ffffff', '#000000', colors.PALETTE[0], '#abcdef'] }];
+  assert.equal(colors.assign({}, ['Fantasie'], similar).customers.Fantasie.color, colors.PALETTE[1]);
+  const [bg, fg, main, stripe] = colors.derive('#2f7fc1');
+  assert.equal(main, '#2f7fc1');
+  for (const c of [bg, fg, stripe]) assert.match(c, /^#[0-9a-f]{6}$/);
+});
+
+test('Kundenfarben werden im Datenordner gemerkt und lassen sich manuell ändern und zurücksetzen', async t => {
+  const colors = require('../lib/colors');
+  const file = data.file(colors.FILE);
+  t.after(() => fs.rmSync(file, { force: true }));
+  fs.rmSync(file, { force: true });
+  // Demo-Werkstatt hat keine Marke in config.json; die erste Palettenfarbe ähnelt dem Marken-Blau und wird übersprungen
+  const url = await startServer(t);
+  const config = await (await fetch(url + 'config/ui')).json();
+  const auto = config.customerColors['Demo-Werkstatt'];
+  assert.equal(auto.colors[2], colors.PALETTE[1]);
+  assert.equal(auto.manual, undefined);
+  const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(stored.customers['Demo-Werkstatt'], { color: colors.PALETTE[1] });
+  assert.equal(Object.keys(stored.customers).some(n => /Wolkenwäscherei/.test(n)), false);
+
+  const entries = await fetch(url + 'entries');
+  assert.deepEqual((await entries.json()).customerColors, config.customerColors);
+  const post = (etag, body) => fetch(url + 'customer-color', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'If-Match': etag }, body: JSON.stringify(body) });
+  const etag = entries.headers.get('etag');
+  assert.equal((await post(etag, { customer: 'Demo-Werkstatt', color: 'rot' })).status, 400);
+  const manual = await post(etag, { customer: 'Demo-Werkstatt', color: '#AA2200' });
+  assert.equal(manual.status, 200);
+  assert.deepEqual((await manual.json()).customerColors['Demo-Werkstatt'], { colors: colors.derive('#aa2200'), manual: true });
+  // manuelle Farbe hat Vorrang auch vor einer Marke
+  const branded = await post(manual.headers.get('etag'), { customer: 'Wolkenwäscherei Flausch', color: '#00aa55' });
+  assert.equal((await branded.json()).customerColors['Wolkenwäscherei Flausch'].manual, true);
+  const again = await (await fetch(url + 'config/ui')).json();
+  assert.equal(again.customerColors['Demo-Werkstatt'].colors[2], '#aa2200');
+  assert.deepEqual(colors.load().customers['Demo-Werkstatt'], { color: '#aa2200', manual: true });
+
+  const reset = await post(branded.headers.get('etag'), { customer: 'Demo-Werkstatt', color: null });
+  const afterReset = (await reset.json()).customerColors;
+  assert.deepEqual(afterReset['Demo-Werkstatt'], { colors: colors.derive(colors.PALETTE[1]) });
+  const resetBrand = await post(reset.headers.get('etag'), { customer: 'Wolkenwäscherei Flausch', color: null });
+  assert.equal((await resetBrand.json()).customerColors['Wolkenwäscherei Flausch'], undefined);
+
+  // beschädigte Datei wird nie überschrieben; manuelle Änderung meldet den Fehler
+  fs.writeFileSync(file, '{kaputt');
+  assert.equal((await fetch(url + 'config/ui')).status, 200);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{kaputt');
+  assert.equal((await post(resetBrand.headers.get('etag'), { customer: 'Demo-Werkstatt', color: '#112233' })).status, 503);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{kaputt');
+});
+
 test('SAP-Lese-API übernimmt den Zeitraum und lehnt ungültige Daten vor der Verbindung ab', async t => {
   const url = await startServer(t, ['-e', `
     require('./lib/data').settings.sap.enabled = true;

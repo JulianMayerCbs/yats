@@ -1,12 +1,16 @@
 'use strict';
-let ui = { brands: [], travelKeywords: [] };
+let ui = { brands: [], travelKeywords: [], customerColors: {} };
 const uiReady = fetch('/api/config/ui').then(async response => {
   if (!response.ok) throw Error('Lokale Einstellungen nicht verfügbar.');
   ui = await response.json();
+  ui.customerColors ||= {};
 });
+// Vorrang: manuell gewählte Kundenfarbe > Marke aus config.json > automatisch vergebene Farbe > grau
 function brandColors(customer) {
-  const name = String(customer || '').toLowerCase();
-  return ui.brands.find(b => name.includes(b.match.toLowerCase()))?.colors ||
+  const key = String(customer || '').trim(), name = key.toLowerCase();
+  const own = ui.customerColors?.[key];
+  if (own?.manual) return own.colors;
+  return ui.brands.find(b => name.includes(b.match.toLowerCase()))?.colors || own?.colors ||
     ['#F1EFE8', '#444441', '#9A9A96', '#5F5E5A'];
 }
 const brandMain = customer => brandColors(customer)[2];

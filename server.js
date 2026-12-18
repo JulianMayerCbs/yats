@@ -73,6 +73,17 @@ async function importStep({ from, token, cancel, startMenu, desktop }) {
   }
 }
 
+// Neu aufgetauchte Kunden bekommen ihre Farbe beim Lesen; gemerkt wird sie, sobald niemand sonst schreibt.
+// Gelingt das nicht (Sperre, nur Lesen), zeigt die Oberfläche dieselbe Farbe und YATS merkt sie beim nächsten Laden.
+async function persistColors() {
+  const colors = require('./lib/colors');
+  if (busy || data.status().readOnly || !colors.pending()) return;
+  busy = true;
+  try { await data.change(data.revision(), colors.persist); }
+  catch (err) { console.error('Kundenfarben nicht gespeichert:', err.status || err.code); }
+  finally { busy = false; }
+}
+
 function log() {
   return fs.existsSync(data.file('sap-log.json')) ? JSON.parse(data.read('sap-log.json')) : [];
 }
@@ -146,6 +157,7 @@ const server = http.createServer(async (req, res) => {
       return send(404, { error: 'Zuerst YATS einrichten.' });
     if (req.method === 'GET') {
       if (url.pathname.startsWith('/api/')) {
+        if (['/api/config/ui', '/api/entries'].includes(url.pathname)) await persistColors();
         const revision = data.revision();
         const result = url.pathname === '/api/sap-log' ? log() : api.get(url);
         if (data.revision() !== revision) return send(409, { error: 'Daten geändert. Neu laden.' });

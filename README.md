@@ -77,8 +77,8 @@ vor einem Systemabsturz.
 3. Nur für **leere** Ordner `node tools\init-data.js` ausführen. Das erzeugt fünf leere Tabellen und
    `config.json` aus `config.example.json`. Für eine separate Testinstallation mit Fantasiedaten
    stattdessen `node tools\init-data.js --demo` verwenden. Bestehende Daten nicht initialisieren.
-   Kontospezifische Einstellungen intern beziehen. `adminProject`, `travelKeywords` und `brands`
-   (Suchtext und vier Hex-Farben) lokal pflegen, danach neu starten.
+   Kontospezifische Einstellungen intern beziehen. `adminProject`, `travelKeywords` und optional `brands`
+   (Suchtext und vier Hex-Farben, siehe [Kundenfarben](#kundenfarben)) lokal pflegen, danach neu starten.
 4. `start.cmd` öffnet Edge immer mit einem separaten lokalen YATS-Profil, auch schon für die Einrichtung; bei aktivem SAP zusätzlich das Launchpad zur eigenen Anmeldung.
    Alternativ `node server.js` und <http://localhost:4711/> öffnen. Verknüpfungen nachträglich mit
    `.\install-shortcut.ps1` (ohne Schalter Startmenü und Desktop, sonst `-StartMenu` bzw. `-Desktop`)
@@ -91,12 +91,25 @@ editierbar. Der Kalender aktualisiert sich bei Fokus und regelmäßig im Leerlau
 Sync-Verlauf, der Ausknopf beendet den lokalen Server. **SAP ist standardmäßig aus.** Einrichtung und
 Wirkung des Sync-Knopfs einschließlich Löschen: [SAP-Anleitung](docs/sap-sync.md).
 
-`buchungen.csv`, `projekte.csv`, `kalender.csv`, `rollstunden.csv`, `budget.csv`, `config.json`
-und der optionale Verlauf `sap-log.json` gehören ausschließlich in den externen Ordner. Für den
+`buchungen.csv`, `projekte.csv`, `kalender.csv`, `rollstunden.csv`, `budget.csv`, `config.json`,
+der optionale Verlauf `sap-log.json` und die Kundenfarben `kundenfarben.json` gehören ausschließlich in den externen Ordner. Für den
 HR-Import die Quelldatei dort ablegen und `node tools\import-rollstunden.js export.csv` ausführen;
 direkter liest der Knopf **Rollstunden-Sync** die genehmigten Rollstunden aus SuccessFactors ([Anleitung](docs/sap-sync.md#rollstunden-sync-successfactors)).
 `node tools\import-sap-export.js` normalisiert dort `sap-export.csv` zu `sap-zeiten.csv`.
 Keine automatischen Backups oder Git-Aktionen; bei Bedarf die OneDrive-Versionierung nutzen.
+
+### Kundenfarben
+
+Jeder Kunde bekommt automatisch eine eigene Farbe für Kalender, Projektbaum, Utilization, Analytics und
+Pre-Booked. Ein neuer Kunde (aus `projekte.csv`, sonst aus `buchungen.csv`) erhält beim ersten Laden die
+nächste freie Farbe einer festen Palette; ist sie erschöpft, verteilt YATS weitere Töne im Goldenen Winkel.
+Die Zuordnung steht in `kundenfarben.json` im Datenordner und bleibt stabil, auch wenn weitere Kunden
+hinzukommen. Die Datei entsteht von selbst; bestehende Ordner brauchen keine Migration. Im Projektbaum
+unter **Kunden** öffnet der Farbpunkt vor dem Kundennamen einen Farbwähler. Die gewählte Farbe wird
+gespeichert und gilt auf allen Seiten; **↺** vergibt wieder automatisch. Vorrang: manuell gewählte Farbe,
+dann ein passender Eintrag in `brands` der `config.json`, dann die automatische Farbe. Eine beschädigte
+`kundenfarben.json` überschreibt YATS nicht; es zeigt dann die automatischen Farben und meldet manuelle
+Änderungen als Fehler, bis die Datei korrigiert oder gelöscht ist.
 
 **Nur auf einem Gerät zurzeit schreiben.** OneDrive ist keine verteilte Datenbank. Vor dem Gerätewechsel
 Synchronisation abwarten. YATS sperrt während der Änderung über `.yats.lock`, schreibt über eine temporäre

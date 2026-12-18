@@ -9,7 +9,7 @@ for (const name of ['buchungen', 'projekte', 'kalender', 'rollstunden', 'budget'
   tables[name + '.csv'] = read('examples', 'data', name + '.csv');
 }
 const { brands, travelKeywords, adminProject } = JSON.parse(read('config.example.json'));
-const modules = ['csv', 'forecast', 'store', 'calendar', 'analysis', 'budget', 'api']
+const modules = ['csv', 'forecast', 'store', 'calendar', 'analysis', 'budget', 'colors', 'api']
   .map(name => `  './${name}': (module, require) => {\n${read('lib', name + '.js')}\n}`).join(',\n');
 const runtime = `(() => {
   const tables = ${JSON.stringify(tables)};

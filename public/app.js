@@ -182,6 +182,7 @@ async function fetchEntries(stillCurrent = () => true) {
   state.holidays = r.holidays || {};
   state.calendar = r.calendar || {};
   state.rollApproved = r.rollApproved || {};
+  if (r.customerColors) ui.customerColors = r.customerColors;
   lastLocal = localJson(); // Stand von außen (Chat, Sync) ist die neue Grundlage
   return true;
 }
@@ -383,8 +384,12 @@ function renderTree() {
     const custRows = state.projects.filter(p => p.customer === cust && match(p));
     if (!custRows.length) continue;
     const cOpen = words.length || state.open.has('c:' + cust);
+    const own = ui.customerColors?.[String(cust).trim()];
     html.push(`<div class="node l1" data-open="c:${esc(cust)}"><span class="chev">${cOpen ? '▾' : '▸'}</span>
-      <span class="name">${esc(cust)}</span></div>`);
+      <input type="color" class="cpick" data-customer="${esc(cust)}" value="${brandColors(cust)[2].toLowerCase()}"
+        title="Kundenfarbe ändern${own?.manual ? '' : ' (automatisch vergeben)'}" aria-label="Kundenfarbe ${esc(cust)}">
+      <span class="name">${esc(cust)}</span>${own?.manual ? `<button type="button" class="creset" data-customer="${esc(cust)}"
+        title="Wieder automatische Farbe" aria-label="Automatische Farbe für ${esc(cust)}">↺</button>` : ''}</div>`);
     if (!cOpen) continue;
     for (const pid of [...new Set(custRows.map(p => p.projectId))]) {
       const rows = custRows.filter(p => p.projectId === pid);
@@ -1163,7 +1168,22 @@ onGrids('pointerup', ev => {
 });
 
 // --- Projektbaum -----------------------------------------------------------
+// Kundenfarbe manuell ändern (Farbwähler im Kundenknoten) oder mit null wieder automatisch vergeben
+async function setCustomerColor(customer, color) {
+  const response = await change('/api/customer-color', { method: 'POST', body: JSON.stringify({ customer, color }) });
+  const r = await response.json();
+  if (!response.ok) { toast('Fehler: ' + r.error); return; }
+  ui.customerColors = r.customerColors;
+  toast(color ? 'Kundenfarbe gespeichert' : 'Kundenfarbe wieder automatisch');
+  render();
+}
+$('tree').addEventListener('change', ev => {
+  if (ev.target.matches('.cpick')) setCustomerColor(ev.target.dataset.customer, ev.target.value);
+});
 $('tree').addEventListener('click', ev => {
+  if (ev.target.closest('.cpick')) return;
+  const reset = ev.target.closest('.creset');
+  if (reset) { setCustomerColor(reset.dataset.customer, null); return; }
   const node = ev.target.closest('.node');
   if (!node) return;
   if (node.dataset.open) {

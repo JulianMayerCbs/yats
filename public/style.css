@@ -108,6 +108,13 @@ body.resizing { cursor: col-resize; user-select: none; }
 .tree .node:hover { background: var(--bg); }
 .tree .node .chev { width: 12px; color: var(--muted); flex: none; text-align: center; }
 .tree .node .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+/* Kundenfarbe: Farbwähler als runder Punkt im Kundenknoten, ↺ setzt eine manuelle Farbe zurück */
+.tree .node .cpick { width: 12px; height: 12px; padding: 0; border: 1px solid var(--border-strong); border-radius: 50%;
+  background: none; flex: none; cursor: pointer; overflow: hidden; }
+.tree .node .cpick::-webkit-color-swatch-wrapper { padding: 0; }
+.tree .node .cpick::-webkit-color-swatch { border: none; border-radius: 50%; }
+.tree .node .creset { border: none; background: none; color: var(--muted); cursor: pointer; padding: 0 2px; font-size: 12px; }
+.tree .node .creset:hover { color: var(--text); }
 .tree .node .name { overflow: hidden; text-overflow: ellipsis; }
 /* Zuletzt genutzt: Kundenzeile als Zwischenüberschrift */
 .tree .rcust { font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 5px 6px 1px 8px;

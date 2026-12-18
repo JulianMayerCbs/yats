@@ -9,7 +9,7 @@ const lines = s => s.split(/\r?\n/).filter(Boolean);
 const source = name => parseCsv(data.read(name + '.csv'), ';', true);
 const phrases = new Map();
 // SAP-/SSO-Sitzungswerte (Cookie-Paare, Cookie-Header mit Wert). Code wie `Cookie: cookieHeader()` bleibt frei.
-const SESSION = /\b(?:MYSAPSSO2|SAP_SESSIONID\w*|sap-usercontext|SAP_SESSION|JSESSIONID|ESTSAUTH\w*)\s*[=:]\s*["']?[^\s;"'`$<>{}(),]{8,}|^[\s"'>-]*(?:set-)?cookie\s*:\s*["']?[\w.-]+=[^\s;"'`$]{8,}/im;
+const SESSION = /\b(?:MYSAPSSO2|SAP_SESSIONID\w*|sap-usercontext|SAP_SESSION|JSESSIONID|ESTSAUTH\w*|ajaxSecKey)\s*[=:]\s*["']?[^\s;"'`$<>{}(),]{8,}|^[\s"'>-]*(?:set-)?cookie\s*:\s*["']?[\w.-]+=[^\s;"'`$]{8,}/im;
 function add(type, value, min = 3) {
   const word = String(value ?? '').trim().normalize('NFC');
   if (word.length < min || /^(?:cbs|sap|abwesenheit|not assigned)$/i.test(word)) return;
@@ -45,6 +45,11 @@ function rules() {
   for (const s of privateTerms) add('Privat', s, 2);
   for (const s of [new URL(sap.origin).hostname, sap.client, sap.tenant, sap.employeeId, sap.entityType,
     sap.timesheetService, sap.employeeService, sap.appHash]) add('SAP-Konfiguration', s);
+  const sf = data.settings.successFactors;
+  if (sf?.origin) {
+    const host = new URL(sf.origin).hostname;
+    for (const s of [host, host.split('.')[0], sf.companyId]) add('SuccessFactors-Konfiguration', s, 4);
+  }
   const checks = [
     ['Kennung', /\b(?:(?:RC|C|I)-\d{5,}|(?:GR|INC)-\d+|(?=\d*[1-9])\d{12})\b/i],
     ['Personalnummer', /\b(?:pernr|employeeid|personalnummer|tenantid)["']?\s*[:=]\s*["']?(?!0+\b)\d{5,}/i],

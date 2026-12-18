@@ -52,6 +52,17 @@ async function modify(route, body) {
         { status: 502 });
     }
   }
+  if (route === 'POST /api/sf/rollstunden') {
+    if (!data.sfEnabled) throw Error('SuccessFactors ist nicht eingerichtet.');
+    const sf = require('./tools/sf-fza');
+    try { return sf.apply(await sf.fetchFza()); }
+    catch (err) {
+      console.error(new Date().toLocaleTimeString('de-DE'), route, err.status || 502);
+      if (err.status || typeof err.code === 'string') throw err;
+      throw Object.assign(Error(err.name === 'TimeoutError' ? 'SuccessFactors antwortet nicht (Zeitüberschreitung).' : err.message),
+        { status: 502 });
+    }
+  }
   return api.update(route, body);
 }
 
@@ -90,7 +101,7 @@ const server = http.createServer(async (req, res) => {
       server.close();
       send(200, { ok: true });
       // wie zuvor: das eigene SAP-Edge (mit dem Launchpad) mit schließen
-      if (data.sapEnabled) setTimeout(() => require('./tools/sap-edge').closeEdge().catch(() => null), 300);
+      if (data.sapEnabled || data.sfEnabled) setTimeout(() => require('./tools/sap-edge').closeEdge().catch(() => null), 300);
       return;
     }
     if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(415, { error: 'JSON erwartet.' });

@@ -18,5 +18,11 @@
     "edgeDebugPort": 9222,
     "partTimeRole": "PART",
     "kinds": { "9001": "fakturiert", "9002": "nicht fakturiert", "9003": "Reise", "9004": "Teilzeit" }
+  },
+  "successFactors": {
+    "enabled": false,
+    "origin": "https://sf.example.com",
+    "companyId": "examplecorp",
+    "accountType": "Rolling Days"
   }
 }

@@ -13,19 +13,24 @@ const cell = v => { v = v == null ? '' : String(v); return /[;"\n\r]/.test(v) ? 
 const days = s => parseFloat(String(s || '').replace(/[−–]/g, '-').replace(/days?/, '').trim()) || 0;
 const fmt = n => String(Math.round(n * 10000) / 10000).replace('.', ',');
 
+// Eine SuccessFactors-Kontobuchung → Rollstunden-Zeilen (gemeinsam für Export-Datei und direkten Abgleich)
+function toRow({ posted, type, amount, after, comment }) {
+  comment = String(comment || '').trim();
+  const d = comment.match(/(\d{2})\.(\d{2})\.(\d{4})/);
+  const req = comment.match(/Request ID:\s*(\d+)/i);
+  return {
+    // ohne Datum im Kommentar: Zuordnung über die Stunden (lib/analysis.js)
+    Datum: d ? `${d[3]}-${d[2]}-${d[1]}` : '', Tage: fmt(amount), Art: type, Gebucht: posted,
+    SaldoNach: fmt(after), RequestId: req ? req[1] : '', Kommentar: comment,
+  };
+}
+
 // Eine Zeile des SuccessFactors-Exports → Rollstunden-Zeile
 function fromSf(line) {
   const parts = line.split(',');
   if (parts.length < 8 || !/^\d{4}-\d{2}-\d{2}$/.test(parts[0])) return null;
   const [posted, type, amount, , after] = parts;
-  const comment = parts.slice(7).join(',').trim();
-  const d = comment.match(/(\d{2})\.(\d{2})\.(\d{4})/);
-  const req = comment.match(/Request ID:\s*(\d+)/i);
-  return {
-    // ohne Datum im Kommentar: Zuordnung über die Stunden (lib/analysis.js)
-    Datum: d ? `${d[3]}-${d[2]}-${d[1]}` : '', Tage: fmt(days(amount)), Art: type, Gebucht: posted,
-    SaldoNach: fmt(days(after)), RequestId: req ? req[1] : '', Kommentar: comment,
-  };
+  return toRow({ posted, type, amount: days(amount), after: days(after), comment: parts.slice(7).join(',') });
 }
 
 function load() {
@@ -55,4 +60,4 @@ if (require.main === module) {
     console.log(`${r.added} neue Rollstunden-Buchungen, ${r.total} insgesamt → rollstunden.csv`));
 }
 
-module.exports = { fromSf, merge, COLUMNS };
+module.exports = { fromSf, toRow, days, merge, load, save, COLUMNS };

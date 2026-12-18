@@ -16,7 +16,7 @@ const runtime = `(() => {
   let version = Date.now();
   const modules = {${modules}};
   const cache = { './data': {
-    settings: ${JSON.stringify({ brands, travelKeywords, adminProject })}, sapEnabled: false,
+    settings: ${JSON.stringify({ brands, travelKeywords, adminProject })}, sapEnabled: false, sfEnabled: false,
     read: name => tables[name], write(name, text) { tables[name] = text; version++; },
     updated: () => new Date(version).toISOString(), status: () => ({ demo: true, warning: 'Demo · erfundene Daten im Arbeitsspeicher' }),
   }};
@@ -46,7 +46,7 @@ const runtime = `(() => {
     } catch (e) { return Response.json({ error: e.message }, { status: 400 }); }
   };
   document.addEventListener('DOMContentLoaded', () => {
-    for (const id of ['sapInit', 'sapSync', 'powerOff']) {
+    for (const id of ['sapInit', 'sapSync', 'sfSync', 'powerOff']) {
       const button = document.getElementById(id);
       if (button) button.hidden = true;
     }

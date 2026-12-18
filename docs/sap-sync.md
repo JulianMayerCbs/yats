@@ -51,3 +51,31 @@ Der **SAP-Sync-Knopf f?hrt alle Schritte einschlie?lich Anlegen, ?ndern und L?sc
 Bei unklarer Antwort zuerst den tats?chlichen Stand pr?fen, nie blind erneut senden.
 Die lokale Sendesperre in `%LOCALAPPDATA%\yats\sap-sent.json` nicht manuell zur?cksetzen.
 Der Verlauf neuer UI-L?ufe liegt im externen `sap-log.json`, nicht im Browser.
+
+## FZA aus SuccessFactors
+
+Optional liest der Knopf **⟳ FZA aus SuccessFactors** das FZA-Zeitkonto (Rollstunden) mit allen
+Kontobuchungen und dem aktuellen Saldo direkt aus SAP SuccessFactors – dieselben Daten wie
+„Time Information“ → Reiter **Time Accounts**. In SuccessFactors wird nichts geändert (nur `GET`).
+Der Knopf ist unabhängig von SAP-Sync und Initialisierung und erscheint nur bei
+`successFactors.enabled: true` im **externen** `config.json`:
+
+| Schlüssel | Bedeutung |
+|---|---|
+| `enabled` | `true` zeigt den Knopf |
+| `origin` | HTTPS-Ursprung des SuccessFactors-Systems |
+| `companyId` | Company ID der Anmeldung |
+| `accountType` | Kontotyp des FZA-Kontos, Code oder Name wie in „Time Accounts“ (z. B. `Rolling Days`) |
+| `edgeDebugPort` | nur ohne `sap`-Abschnitt nötig; sonst gilt der Port aus `sap` (ein gemeinsames Edge-Profil) |
+
+Die Anmeldung läuft wie beim SAP-Sync über das eigene Edge-Profil per SSO; Cookies und Sicherheits-Token
+bleiben nur im Speicher. Fehlt die Sitzung, öffnet YATS die Time-Accounts-Seite im YATS-Edge; meldet SSO
+nicht still an, dort anmelden und den Knopf erneut drücken.
+
+Der Abgleich prüft vor dem Schreiben die vollständige Anzahl, Datum und Beträge jeder Buchung, die Kette
+Saldo vorher + Betrag = Saldo nachher und den letzten Saldo gegen den Kontostand. Erst dann ersetzt er
+`rollstunden.csv` atomar: alle Zeilen aus SuccessFactors (mit `SaldoNach`) werden durch den aktuellen Stand
+ersetzt, Altzeilen ohne `SaldoNach` (früheres Roll-Stunden-Tool) bleiben erhalten. Bei jedem Fehler bleibt
+die Datei unverändert. Das Format entspricht dem Dateiimport `node tools\import-rollstunden.js export.csv`,
+der als Rückfallweg bleibt. Kommandozeile: `node tools\sf-fza.js --check` (nur lesen und prüfen) bzw.
+`node tools\sf-fza.js` (Abgleich).

@@ -155,7 +155,8 @@ async function change(path, options) {
   if (r.ok) revision = r.headers.get('etag');
   return r;
 }
-const initTitle = $('sapInit').title, syncTitle = $('sapSync').title;
+const initTitle = $('sapInit').title, syncTitle = $('sapSync').title, sfTitle = $('sfSync').title;
+let sfBusy = false;
 function showStatus(r) {
   $('dataWarning').textContent = r.warning || '';
   document.querySelector('.main').inert = r.readOnly;
@@ -166,6 +167,9 @@ function showStatus(r) {
   $('sapSync').disabled = !!hint || !!$('sapBusy').open;
   $('sapInit').title = hint || initTitle;
   $('sapSync').title = hint || syncTitle;
+  $('sfSync').hidden = !!r.demo || !ui.sfEnabled;
+  $('sfSync').disabled = !!r.readOnly || sfBusy;
+  $('sfSync').title = r.readOnly ? 'Nur Lesen' : sfTitle;
 }
 async function fetchEntries(stillCurrent = () => true) {
   const response = await fetch('/api/entries');
@@ -1470,6 +1474,28 @@ $('sapSync').onclick = async () => {
   }
 };
 
+// --- FZA (Rollstunden-Zeitkonto) aus SuccessFactors: nur lesen, rollstunden.csv abgleichen ---
+$('sfSync').onclick = async () => {
+  const btn = $('sfSync');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  sfBusy = true;
+  toast('FZA wird aus SuccessFactors gelesen …');
+  try {
+    while (savePending) await new Promise(r => setTimeout(r, 100)); // letzte Änderung erst speichern
+    if (saveError) throw new Error(saveError);
+    const r = await sapCall('/api/sf/rollstunden');
+    await fetchEntries();
+    render();
+    toast(`${r.postings} FZA-Buchung(en) aus SuccessFactors übernommen · Saldo ${String(r.balance).replace('.', ',')} Tage`);
+  } catch (err) {
+    toast('FZA nicht abgeglichen: ' + err.message);
+  } finally {
+    sfBusy = false;
+    btn.disabled = document.querySelector('.main').inert;
+  }
+};
+
 // --- Ausknopf: Server stoppen ---
 $('powerOff').onclick = async () => {
   while (savePending) await new Promise(r => setTimeout(r, 100)); // letzte Änderung erst speichern
@@ -1479,7 +1505,7 @@ $('powerOff').onclick = async () => {
     ? `<p class="sap-bad">Noch nicht in SAP: ${open.length} Buchung(en)${hours ? ', ' + sapH(hours) + ' neu' : ''}. Sie bleiben lokal gespeichert und können beim nächsten Mal übertragen werden.</p>`
     : '<p>Alles ist in SAP.</p>';
   if (saveError) { toast(saveError); return; }
-  if (!await confirmShutdown(note + (ui.sapEnabled ? '<p>Lokalen Server und das SAP-Edge (mit Launchpad) beenden?</p>'
+  if (!await confirmShutdown(note + (ui.sapEnabled || ui.sfEnabled ? '<p>Lokalen Server und das YATS-Edge (SAP/SuccessFactors) beenden?</p>'
     : '<p>Lokalen Server beenden?</p>'))) return;
   try {
     const r = await fetch('/api/shutdown', { method: 'POST', headers: { 'X-YATS': 'shutdown' } });

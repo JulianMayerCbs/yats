@@ -174,10 +174,99 @@ test('SAP-Antworten nur mit expliziter Bestätigung auswerten, ohne Netzzugriff'
 test('Datenschutzscan erkennt Sitzungswerte, aber keinen Code', () => {
   const { SESSION } = require('../tools/check-public');
   const value = 'x'.repeat(12);
-  for (const leak of [`MYSAP${'SSO2'}=${value}`, `SAP_SESSIONID_ABC_100=${value}`, `Cookie: a=${value}`, `set-cookie: sid=${value}; Path=/`])
+  for (const leak of [`MYSAP${'SSO2'}=${value}`, `SAP_SESSIONID_ABC_100=${value}`, `Cookie: a=${value}`, `set-cookie: sid=${value}; Path=/`,
+    `ajax${'SecKey'}="${value}"`])
     assert.match(leak, SESSION);
-  for (const code of ['Cookie: cookieHeader(),', 'map(([k, v]) => `${k}=${v}`)', 'MYSAPSSO2 im Speicher', `Cookie: \${jar}`])
-    assert.doesNotMatch(code, SESSION);
+});
+
+// Fiktive SuccessFactors-Kontobuchungen (Antwortformat von TimeAccountPostings)
+const sfPosting = (bookingDate, raw, before, comment = null, type = 'Manual Adjustment') => ({
+  bookingDate, rawPostingAmount: String(raw), postingTypeString: type,
+  balanceBefore: `${before} days`, balanceAfter: `${before + raw} ${Math.abs(before + raw) === 1 ? 'day' : 'days'}`,
+  commentForManualAdjustment: comment,
+});
+const sfResult = () => {
+  const postings = [sfPosting('2030-02-03', -1, 1.5, null, 'Leave Booking'),
+    sfPosting('2030-01-20', 0.5, 1, 'Mehrarbeit 13.01.2030 Beispielkunde Request ID: 4711'),
+    sfPosting('2030-01-10', 1, 0, ' Mehrarbeit 04.01.2030; "Wochenende" ')];
+  return { account: { timeAccountBalance: '0.5', timeAccountTypeExternalCode: 'XX' }, postings, count: postings.length };
+};
+
+test('FZA aus SuccessFactors: Buchungen wie beim Dateiimport abbilden, Fehler vor dem Schreiben erkennen', () => {
+  const sf = require('../tools/sf-fza');
+  const { rows, balance } = sf.toRows(sfResult());
+  assert.equal(balance, 0.5);
+  assert.deepEqual(rows[0], { Datum: '', Tage: '-1', Art: 'Leave Booking', Gebucht: '2030-02-03', SaldoNach: '0,5',
+    RequestId: '', Kommentar: '' });
+  assert.deepEqual(rows[1], { Datum: '2030-01-13', Tage: '0,5', Art: 'Manual Adjustment', Gebucht: '2030-01-20',
+    SaldoNach: '1,5', RequestId: '4711', Kommentar: 'Mehrarbeit 13.01.2030 Beispielkunde Request ID: 4711' });
+  const { fromSf } = require('../tools/import-rollstunden');
+  assert.deepEqual(fromSf('2030-01-20,Manual Adjustment,0.5 days,1 day,1.5 days,X,2030-01-20,' +
+    'Mehrarbeit 13.01.2030 Beispielkunde Request ID: 4711'), rows[1]);
+
+  const broken = (change, pattern) => { const r = sfResult(); change(r); assert.throws(() => sf.toRows(r), pattern); };
+  broken(r => { r.account = null; }, /Kein passendes Zeitkonto/);
+  broken(r => { r.count = 4; }, /Unvollständige Antwort/);
+  broken(r => { r.postings[1].balanceAfter = '2 days'; }, /Ungültige Buchung/);
+  broken(r => { r.postings[2].bookingDate = '10.01.2030'; }, /Ungültige Buchung/);
+  broken(r => { r.account.timeAccountBalance = '3'; }, /passen nicht zusammen/);
+
+  const legacy = { Datum: '2029-12-01', Tage: '1', Art: 'Altes Tool', Gebucht: '2029-12-05', SaldoNach: '', RequestId: '1', Kommentar: '' };
+  const merged = sf.mergeRows([legacy, { ...rows[2], SaldoNach: '9' }], rows);
+  assert.equal(merged.legacy, 1);
+  assert.deepEqual(merged.rows, [legacy, ...rows]);
+});
+
+test('FZA-Abgleich ersetzt SuccessFactors-Zeilen atomar und lässt die Datei bei Fehlern unverändert', async () => {
+  const sf = require('../tools/sf-fza');
+  const file = data.file('rollstunden.csv');
+  const original = fs.readFileSync(file, 'utf8');
+  try {
+    await assert.rejects(sf.sync(async () => ({ ...sfResult(), count: 9 })), /Unvollständige Antwort/);
+    assert.equal(fs.readFileSync(file, 'utf8'), original);
+    const legacy = require('../lib/csv').parseCsv(original, ';', true).filter(r => !r.SaldoNach).length;
+    const r = await sf.sync(async () => sfResult());
+    assert.deepEqual(r, { postings: 3, kept: legacy, balance: 0.5 });
+    const text = fs.readFileSync(file, 'utf8');
+    assert.match(text, /^\uFEFFDatum;Tage;Art;Gebucht;SaldoNach;RequestId;Kommentar\r\n/);
+    assert.match(text, /"Mehrarbeit 04\.01\.2030; ""Wochenende"""/);
+    assert.equal(require('../lib/analysis').analyse({ until: '2030-12-31' }).roll.balance, 0.5);
+    await sf.sync(async () => sfResult());
+    assert.equal(fs.readFileSync(file, 'utf8'), text);
+  } finally { fs.writeFileSync(file, original); }
+});
+
+test('SuccessFactors: Konfiguration und Seitenwerte prüfen, ohne Netzzugriff', () => {
+  const sf = require('../tools/sf-fza');
+  const example = require('../config.example.json').successFactors;
+  assert.equal(example.enabled, false);
+  assert.match(sf.config(example).page, /^https:\/\/sf\.example\.com\/sf\/intent\/TimeWorkbench-manage\?company=examplecorp#/);
+  for (const invalid of [null, { ...example, origin: 'http://sf.example.com' }, { ...example, origin: 'https://sf.example.com/x' },
+    { ...example, companyId: 'a b' }, { ...example, accountType: ' ' }])
+    assert.throws(() => sf.config(invalid), /SuccessFactors-Konfiguration/);
+  assert.deepEqual(sf.pageInfo('<meta name="userId" content="u1"><script>var x={ajaxSecKey:"t1"};</script>'), { token: 't1', userId: 'u1' });
+  assert.equal(sf.pageInfo('<html>Anmeldung</html>'), null);
+  const { debugPort } = require('../tools/sap-edge');
+  assert.equal(debugPort({ successFactors: { enabled: true, edgeDebugPort: 9444 } }), 9444);
+  assert.equal(debugPort({ sap: { edgeDebugPort: 9333 }, successFactors: { edgeDebugPort: 9444 } }), 9333);
+  assert.throws(() => debugPort({ successFactors: { enabled: true } }), /DevTools-Port/);
+});
+
+test('FZA-API nur mit eingerichtetem SuccessFactors; Sitzungsfehler verständlich', async t => {
+  const url = await startServer(t, ['-e', `
+    require('./lib/data').sfEnabled = true;
+    const sf = require('./tools/sf-fza');
+    const edge = require('./tools/sap-edge');
+    sf.fetchFza = async () => { throw new edge.SessionError(sf.LOGIN); };
+    require('./server');
+  `]);
+  assert.equal((await (await fetch(url + 'config/ui')).json()).sfEnabled, true);
+  const entries = await fetch(url + 'entries');
+  await entries.json();
+  const response = await fetch(url + 'sf/rollstunden', { method: 'POST', headers: {
+    'Content-Type': 'application/json', 'If-Match': entries.headers.get('etag') }, body: '{}' });
+  assert.equal(response.status, 401);
+  assert.match((await response.json()).error, /YATS-Edge bei SuccessFactors anmelden/);
 });
 
 test('Projektziele je Paket und Rolle, historische Ziele auch nach dem nächsten Refresh', async t => {

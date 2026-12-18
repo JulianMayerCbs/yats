@@ -64,7 +64,8 @@ Wirkung des Sync-Knopfs einschließlich Löschen: [SAP-Anleitung](docs/sap-sync.
 
 `buchungen.csv`, `projekte.csv`, `kalender.csv`, `rollstunden.csv`, `budget.csv`, `config.json`
 und der optionale Verlauf `sap-log.json` gehören ausschließlich in den externen Ordner. Für den
-HR-Import die Quelldatei dort ablegen und `node tools\import-rollstunden.js export.csv` ausführen.
+HR-Import die Quelldatei dort ablegen und `node tools\import-rollstunden.js export.csv` ausführen;
+direkter geht es mit dem Knopf **FZA aus SuccessFactors** ([Anleitung](docs/sap-sync.md#fza-aus-successfactors)).
 `node tools\import-sap-export.js` normalisiert dort `sap-export.csv` zu `sap-zeiten.csv`.
 Keine automatischen Backups oder Git-Aktionen; bei Bedarf die OneDrive-Versionierung nutzen.
 

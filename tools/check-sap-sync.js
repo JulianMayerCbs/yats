@@ -30,6 +30,12 @@ async function checkSync() {
   run('ui.sapEnabled = true; showStatus({ needsInitialization: false })');
   assert.equal(nodes.sapInit.hidden, true);
   assert.equal(nodes.sapSync.hidden, false);
+  assert.equal(nodes.sfSync.hidden, true);
+  run('ui.sfEnabled = true; showStatus({ needsInitialization: false })');
+  assert.equal(nodes.sfSync.hidden, false);
+  run('showStatus({ demo: true })');
+  assert.equal(nodes.sfSync.hidden, true);
+  run('ui.sfEnabled = false; showStatus({ needsInitialization: false })');
   run('state.weekStart = new Date(2026, 11, 28)');
   const row = { date: '2026-01-02', hours: 1, target: 'Test', text: 'A; "B"\n<img>', problems: [] };
   for (const mode of ['empty', 'blocked', 'success', 'failed', 'timeout', 'unconfirmed', 'changed']) {

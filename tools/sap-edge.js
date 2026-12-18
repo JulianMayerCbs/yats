@@ -43,8 +43,16 @@ function config(sap = require('../lib/data').settings.sap) {
     launchpad: `${sap.origin}/sap/bc/ui2/flp?sap-client=${sap.client}&sap-language=${sap.language}` };
 }
 
+// DevTools-Port des eigenen Edge-Profils: aus „sap“, sonst aus „successFactors“ (ein Profil, ein Port)
+function debugPort(settings = require('../lib/data').settings) {
+  const port = settings.sap?.edgeDebugPort ?? settings.successFactors?.edgeDebugPort;
+  if (!Number.isInteger(port) || port < 1024 || port > 65535)
+    throw Error('DevTools-Port des Edge-Profils fehlt. config.json mit config.example.json vergleichen.');
+  return port;
+}
+
 async function devtools(pathname, options = {}) {
-  const r = await fetch(`http://127.0.0.1:${config().edgeDebugPort}${pathname}`, { ...options, signal: AbortSignal.timeout(2000) });
+  const r = await fetch(`http://127.0.0.1:${debugPort()}${pathname}`, { ...options, signal: AbortSignal.timeout(2000) });
   return r.json();
 }
 
@@ -55,7 +63,7 @@ async function running() {
 
 // Argumente für ein neues Edge mit eigenem Profil und DevTools-Port (nur 127.0.0.1)
 function edgeArgs(urls) {
-  return [`--remote-debugging-port=${config().edgeDebugPort}`, '--remote-debugging-address=127.0.0.1',
+  return [`--remote-debugging-port=${debugPort()}`, '--remote-debugging-address=127.0.0.1',
     `--user-data-dir=${PROFILE}`, '--no-first-run', '--no-default-browser-check', ...urls];
 }
 
@@ -72,7 +80,7 @@ async function ensureEdge(urls = [config().launchpad]) {
     await sleep(500);
     try { const v = await devtools('/json/version'); v.started = true; return v; } catch { /* noch nicht */ }
   }
-  throw new Error('Edge startet nicht (DevTools-Port ' + config().edgeDebugPort + ')');
+  throw new Error('Edge startet nicht (DevTools-Port ' + debugPort() + ')');
 }
 
 // Ein Befehl über das DevTools-Protokoll an ein Ziel (Browser oder Tab)
@@ -232,7 +240,8 @@ async function closeEdge() {
   return true;
 }
 
-module.exports = { PROFILE, config, connect, get, batch, parseBatch, request, running, edgeArgs, closeEdge, forHost, SessionError };
+module.exports = { PROFILE, config, connect, get, batch, parseBatch, request, running, edgeArgs, closeEdge, forHost, SessionError,
+  ensureEdge, devtools, send, cdp, pages, debugPort };
 
 if (require.main === module) {
   (async () => {

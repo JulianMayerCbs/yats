@@ -93,22 +93,25 @@ async function read(from, to) {
   return { from, to, rows, calendar };
 }
 
-// Buchbare Ziele für projekte.csv aus der Projektstruktur (Monat von heute und nächster Monat):
+// Ziele für projekte.csv aus der Projektstruktur:
 // je Projekt × Arbeitspaket (falls vorhanden) × Rolle eine Zeile – Spalten wie lib/store.js (loadProjects) sie liest.
-const PROJECT_COLUMNS = ['Kunde', 'ProjektID', 'Projekt', 'Kundenauftrag', 'Projektleiter', 'Phase', 'Aktivitaet', 'Arbeitspaket',
-  'Rolle', 'Rollencode', 'Fakturierbar', 'NichtFakturierbar', 'Orte', 'GebuchtStd', 'SollStd'];
+const PROJECT_COLUMNS = require('../lib/schema').headers['projekte.csv'].split(';');
 async function projectRows(dates) {
-  const raw = new Map(); // PspidEdit → Rohdaten mit Projektleiter und Stunden (die Struktur behält nicht alles)
+  const raw = [];
   const rows = [], seen = new Set();
   for (const date of dates) {
     const month = date.slice(0, 7).replace('-', '') + '01';
     const d = await sap.get('WizardProjectMetaSet?$expand=ToProjectAssobj,ToProjectLocations,ToProjectTeam'
       + '&$filter=' + encodeURIComponent(`SelectedMonth eq '${month}' and SelectedEmployee eq '${await pernr()}'`));
-    for (const e of d.results) if (!raw.has(String(e.PspidEdit))) raw.set(String(e.PspidEdit), e);
+    for (const e of d.results) {
+      if ([e.ToProjectAssobj, e.ToProjectLocations, e.ToProjectTeam].some(part => part.__next || !Array.isArray(part.results)))
+        throw Error('SAP-Projektliste unvollständig.');
+      raw.push(e);
+    }
   }
   const clean = s => String(s ?? '').replace(/[;\r\n]+/g, ' ').trim();
   const hours = v => (Number(v) || 0).toFixed(2);
-  for (const e of raw.values()) {
+  for (const e of raw) {
     const places = e.ToProjectLocations.results.map(l => l.Name1).join(' | ');
     const assignments = e.ToProjectAssobj.results.length ? e.ToProjectAssobj.results : [null];
     for (const a of assignments) for (const t of e.ToProjectTeam.results) {
@@ -123,7 +126,18 @@ async function projectRows(dates) {
   }
   return rows;
 }
-function projectCsv(rows) { return '\uFEFF' + [PROJECT_COLUMNS, ...rows].map(r => r.join(';')).join('\r\n') + '\r\n'; }
+function projectCsv(active, previous = PROJECT_COLUMNS.join(';'), historical = []) {
+  const { parseCsv, cell } = require('../lib/csv');
+  const targets = new Map();
+  function put(row, bookable) {
+    targets.set([row[1], row[7], row[9]].join('|'), [...row, bookable]);
+  }
+  for (const p of parseCsv(previous, ';', true)) put(PROJECT_COLUMNS.slice(0, -1).map(k => p[k]), 'Nein');
+  for (const row of historical) put(row, 'Nein');
+  for (const row of active) put(row, 'Ja');
+  const rows = [...targets.values()].sort((a, b) => a.at(-1).localeCompare(b.at(-1)));
+  return '\uFEFF' + [PROJECT_COLUMNS, ...rows].map(r => r.map(cell).join(';')).join('\r\n') + '\r\n';
+}
 
 // Datensatzvorlage der App (Worklist.recordTemplate)
 function recordTemplate(empID) {

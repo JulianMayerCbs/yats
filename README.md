@@ -6,7 +6,32 @@ Die Beispiel-CSV-Dateien in `examples/data` zeigen den Zeitraum 14.09.–18.12.2
 Kundenarbeit, Reisen, Vorausbuchungen, Mehrarbeit und Freizeitausgleich. Die letzte Woche
 ist nur bis Mittwoch bebucht. Alle Buchungen sind lokal und enthalten keine SAP-Kennungen.
 
-## Windows einrichten
+## Erster Start / SAP initialisieren
+
+1. Unter Windows mit Node.js 24 `start.cmd` öffnen. Findet YATS noch keinen Datenordner,
+   einen privaten, leeren Ordner außerhalb des Checkouts auswählen oder den absoluten Pfad
+   eingeben. Einen vollständigen YATS-Ordner ohne neue SAP-Einstellungen verknüpfen.
+   Bei einem fehlerhaften expliziten Pfad diesen zuerst korrigieren.
+2. Für einen neuen Ordner optional das `sap`-Objekt der **internen** JSON-Vorlage einfügen.
+   Die Werte aus `config.example.json` sind nur Beispiele. Keine Passwörter oder Sitzungsdaten
+   eingeben. Ohne Vorlage bleibt SAP aus; später in der externen `config.json` die
+   [SAP-Werte](docs/sap-sync.md) ergänzen und `enabled` auf `true` setzen.
+3. Speichern legt fünf leere CSV-Dateien und `config.json` nur im leeren Ordner an.
+   Die ignorierte `yats.local.json` enthält nur den Pfad, sofern nicht bereits vorgegeben.
+   `start.cmd` erneut öffnen und bei aktiviertem SAP im Launchpad anmelden.
+4. Zur gewünschten Woche wechseln und **SAP initialisieren …** wählen. Maßgeblich ist die
+   oberste sichtbare Woche (bei ausgeblendeter Vorwoche die Hauptwoche). Ihr Donnerstag
+   bestimmt das Jahr. Den Zeitraum 01.01.–31.12. prüfen und „Jahr einlesen“ bestätigen.
+   Anders als **SAP-Sync** liest der Lauf nur aus SAP und überträgt nichts.
+
+Jeder Monat aktualisiert Buchungen, Sollzeiten, Feiertage und Projekte. Ziele aus dem aktuellen
+oder folgenden Monat sind buchbar; frühere Ziele bleiben grau sichtbar. SAP entscheidet
+endgültig. Offene Vormerkungen bleiben erhalten. Fehlende SAP-Gegenstücke vor dem nächsten
+normalen Sync prüfen. „Nach diesem Monat abbrechen“ lässt abgeschlossene Monate bestehen.
+Bei Fehlern die Ursache beheben, ggf. erneut anmelden und den Jahreslauf wiederholen.
+Es gibt keine Fortschrittsdatei; bereits gelesene SAP-Zeilen werden abgeglichen, nicht verdoppelt.
+
+## Windows manuell einrichten
 
 1. Stabilen Checkout verwenden. Im eigenen OneDrive einen **privaten, nicht freigegebenen** Ordner
    `Zeiterfassung` anlegen und im Explorer „Immer auf diesem Gerät behalten“ wählen.

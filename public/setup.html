@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YATS einrichten</title>
+<link rel="stylesheet" href="style.css">
+<body>
+<main class="setup">
+  <h1>YATS einrichten</h1>
+  <form id="setup">
+    <h2>Wo sollen die lokalen Daten liegen?</h2>
+    <p>Wähle einen privaten, leeren Ordner außerhalb des Repositories oder verknüpfe einen vollständigen YATS-Ordner. Bestehende Dateien werden nicht ersetzt.</p>
+    <label for="dir">Absoluter Ordnerpfad</label>
+    <input id="dir" required autocomplete="off">
+    <button type="button" id="choose">Ordner auswählen …</button>
+    <h2>SAP einrichten (optional)</h2>
+    <p>Nur für einen neuen Ordner: den Abschnitt „sap“ aus der internen JSON-Vorlage einfügen. Keine Zugangsdaten. Ohne Vorlage leer lassen und später die externe config.json bearbeiten.</p>
+    <label for="sap">SAP-Einstellungen als JSON</label>
+    <textarea id="sap" rows="9" spellcheck="false" autocomplete="off"></textarea>
+    <button class="primary" id="save" disabled>Einrichtung speichern</button>
+  </form>
+  <p role="status" id="message"></p>
+</main>
+<script src="setup.js"></script>
+</body>
+</html>

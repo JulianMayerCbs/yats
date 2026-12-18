@@ -52,14 +52,32 @@ function syncRequestRange(from, to) {
 const hs = s => { let h = 0; for (const c of s) h = (h * 31 + c.codePointAt(0)) >>> 0; return h; };
 
 // Buchbare Ziele (projekte.csv) aus SAP auffrischen – nur schreiben, wenn sich etwas geändert hat
-async function refreshProjects() {
-  const today = new Date().toISOString().slice(0, 10);
-  const rows = await api.projectRows([today, api.addDays(today.slice(0, 8) + '01', 40)]);
-  const csv = api.projectCsv(rows);
+async function refreshProjects(month) {
+  const now = new Date();
+  const first = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1)).toISOString().slice(0, 10);
+  const dates = [first, api.addDays(first, 40)];
+  const rows = await api.projectRows(dates);
+  const historical = month && !dates.some(d => d.slice(0, 7) === month.slice(0, 7)) ? await api.projectRows([month]) : [];
   const old = data.read('projekte.csv');
-  if (!rows.length || old === csv) return { count: rows.length, changed: false };
+  const csv = api.projectCsv(rows, old, historical);
+  if ((!month && !rows.length) || old === csv) return { count: rows.length, changed: false };
   data.write('projekte.csv', csv);
   return { count: rows.length, changed: true };
+}
+
+async function initializeMonth(year, month) {
+  if (!Number.isInteger(year) || year < 1000 || year > 9998 || !Number.isInteger(month) || month < 1 || month > 12)
+    throw Object.assign(Error('Ungültiges Jahr oder Monat.'), { status: 400 });
+  const [from, to] = api.months(`${year}-01-01`, `${year}-12-31`)[month - 1];
+  await edge.connect();
+  api.begin();
+  const { rows, calendar } = await api.read(from, to);
+  const days = new Set(calendar.map(([date]) => date));
+  for (let date = from; date <= to; date = api.addDays(date, 1))
+    if (!days.has(date)) throw Error('SAP-Kalender unvollständig. Kein Abgleich.');
+  const projects = await refreshProjects(from);
+  const result = store.syncSap(from, to, rows, { protectOpen: true });
+  return { ...result, projects, calendar: require('../lib/calendar').merge(calendar) };
 }
 
 async function sync(from, to, { check = false } = {}) {
@@ -124,7 +142,7 @@ async function transfer(submit) {
     deleted: ok.filter(r => r.delete).map(r => r.id), failed: results.filter(r => r.ok === false).length, marked, resync };
 }
 
-module.exports = { connect: edge.connect, sync, transfer, refreshProjects, defaultRange, syncRequestRange, SessionError: edge.SessionError };
+module.exports = { connect: edge.connect, sync, initializeMonth, transfer, refreshProjects, defaultRange, syncRequestRange, SessionError: edge.SessionError };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

@@ -33,6 +33,12 @@ Beispielwerte ohne echtes System: `config.example.json`. Nach ?nderungen am `con
 
 ## Ablauf
 
+**SAP initialisieren …** liest das Kalenderjahr der obersten sichtbaren ISO-Woche in zwölf
+Monatsabschnitten, ohne Übertragung. Bei eingeklappter Vorwoche zählt die Hauptwoche.
+Die letzte Spalte `Buchbar` in `projekte.csv` zeigt, ob das Ziel im aktuellen oder folgenden
+Monat vorkommt. Ältere Dateien ohne diese Spalte bleiben lesbar. Details zum
+[ersten Start](../README.md#erster-start--sap-initialisieren).
+
 Der SAP-Sync-Knopf liest Buchungen von Montag der oberen Kalenderwoche bis Sonntag der unteren.
 Auch bei eingeklappter Vorwoche werden beide Wochen gelesen. Zum Nachziehen älterer Buchungen
 im Kalender zum gewünschten Wochenpaar wechseln und dort den SAP-Sync starten.

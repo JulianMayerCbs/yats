@@ -159,6 +159,7 @@ function showStatus(r) {
   $('dataWarning').textContent = r.warning || '';
   document.querySelector('.main').inert = r.readOnly;
   $('sapSync').hidden = !ui.sapEnabled || r.readOnly;
+  $('sapInit').hidden = $('sapSync').hidden;
 }
 async function fetchEntries(stillCurrent = () => true) {
   const response = await fetch('/api/entries');
@@ -169,7 +170,7 @@ async function fetchEntries(stillCurrent = () => true) {
   showStatus(r);
   state.projects = r.projects;
   state.byKey = new Map(r.projects.map(p => [p.key, p]));
-  if (state.target && !state.byKey.has(state.target)) state.target = null;
+  if (state.target && (!state.byKey.has(state.target) || state.byKey.get(state.target).bookable === false)) state.target = null;
   state.entries = r.entries;
   state.updated = r.updated;
   state.holidays = r.holidays || {};
@@ -325,6 +326,11 @@ function renderTree() {
     [p.customer, p.project, p.assignment, p.role, p.projectId].join(' ').toLowerCase().includes(w));
   const html = [];
   const leaf = (key, cls, label, sub = '') => {
+    if (state.byKey.get(key).bookable === false) {
+      html.push(`<div class="node historical ${cls}" aria-disabled="true" title="${esc(shortLabel(key))} · nicht mehr buchbar">
+        <span class="chev"></span><span class="name">${esc(label)}</span><span class="sub">nicht buchbar</span></div>`);
+      return;
+    }
     const [, , bd] = colors(key);
     const name = `<span class="name">${esc(label)}</span>`;
     html.push(`<div class="node leaf ${cls}${key === state.target ? ' active' : ''}" data-key="${esc(key)}" title="${esc(state.byKey.get(key).customer + ' · ' + shortLabel(key))}">
@@ -780,7 +786,7 @@ function openRetargetMenu(e, x, y) {
     const keys = words.length
       ? state.projects.map(p => p.key).filter(k => k !== e.target && hit(k))
       : [...first, ...state.projects.map(p => p.key).filter(k => k !== e.target && !first.includes(k))];
-    m.querySelector('.rtlist').innerHTML = keys.map((k, i) =>
+    m.querySelector('.rtlist').innerHTML = keys.filter(k => state.byKey.get(k).bookable !== false).map((k, i) =>
       `${!words.length && i === first.length && first.length ? '<hr>' : ''}<button data-key="${esc(k)}" style="${styleFor(k)}" title="${esc(k)}">${esc(label(k))}</button>`).join('')
       || '<div class="muted" style="padding:4px">Kein Treffer</div>';
   };
@@ -1223,7 +1229,7 @@ $('next').onclick = () => goWeek(1);
 $('today').onclick = () => goWeek(0);
 
 document.addEventListener('keydown', ev => {
-  if ($('sapBusy').open) return;
+  if ($('sapBusy').open || $('initDialog').open) return;
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   if (ev.altKey && ev.key === 'ArrowLeft') { goWeek(-1); ev.preventDefault(); }
   else if (ev.altKey && ev.key === 'ArrowRight') { goWeek(1); ev.preventDefault(); }
@@ -1245,7 +1251,7 @@ document.addEventListener('keydown', ev => {
 
 let checking = false;
 async function refreshExternal() {
-  const idle = () => revision && !drag && !savePending && !saveError && !$('sapSync').disabled &&
+  const idle = () => revision && !drag && !savePending && !saveError && !$('sapSync').disabled && !$('initDialog').open &&
     !document.hidden && !document.activeElement?.matches('input,textarea,[contenteditable]');
   if (checking || !idle()) return;
   checking = true;
@@ -1283,6 +1289,68 @@ async function sapCall(path, body = {}) {
   if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
   return j;
 }
+function initWeek() {
+  const monday = store('showPrev') === false ? state.weekStart : addDays(state.weekStart, -7);
+  return { week: isoWeek(monday), year: addDays(monday, 3).getFullYear() };
+}
+$('sapInit').onclick = () => {
+  const { week, year } = initWeek();
+  const dialog = $('initDialog'), start = $('initStart'), cancel = $('initCancel');
+  const status = $('initStatus'), progress = $('initProgress');
+  let running = false, stop = false;
+  $('initRange').textContent = `Obere Woche: KW ${week}/${year} · 01.01.${year} – 31.12.${year}`;
+  $('initConflicts').textContent = '';
+  status.textContent = '';
+  progress.value = 0;
+  start.hidden = cancel.disabled = false;
+  cancel.textContent = 'Abbrechen';
+  cancel.onclick = () => {
+    if (!running) return dialog.close();
+    stop = true;
+    cancel.disabled = true;
+    cancel.textContent = 'Abbruch vorgemerkt …';
+  };
+  dialog.oncancel = event => {
+    if (running) { event.preventDefault(); cancel.onclick(); }
+  };
+  start.onclick = async () => {
+    if (running) return;
+    running = true;
+    start.hidden = true;
+    cancel.textContent = 'Nach diesem Monat abbrechen';
+    let count = 0, attempted = false;
+    const conflicts = [];
+    try {
+      status.textContent = 'Letzte Änderungen speichern …';
+      while (savePending) await new Promise(resolve => setTimeout(resolve, 100));
+      if (saveError) throw Error(saveError);
+      for (let month = 1; month <= 12 && !stop; month++) {
+        status.textContent = `Monat ${month}/12 wird geladen …`;
+        attempted = true;
+        const result = await sapCall('/api/sap/initialize', { year, month });
+        count += result.sapRows;
+        conflicts.push(...result.conflicts.map(c => `${c.date} (${c.status})`));
+        progress.value = month;
+      }
+      status.textContent = `${progress.value === 12 ? 'Fertig' : 'Abgebrochen – erneuter Start möglich'}: ${progress.value}/12 Monate, ${count} SAP-Buchungen.`;
+    } catch (err) {
+      status.textContent = `Nach ${progress.value}/12 Monaten gestoppt: ${err.message} Danach erneut starten.`;
+    } finally {
+      if (conflicts.length) $('initConflicts').textContent = `${conflicts.length} Konflikt(e) – SAP-Gegenstück fehlt, lokal erhalten: ${conflicts.join(', ')}`;
+      if (attempted && !saveError) {
+        try {
+          await fetchEntries();
+          undoStack.length = 0;
+          state.selected = null;
+          render();
+        } catch (err) { status.textContent += ` Bitte neu laden: ${err.message}`; }
+      }
+      running = cancel.disabled = false;
+      cancel.textContent = 'Schließen';
+    }
+  };
+  dialog.showModal();
+};
 const sapD = d => d.slice(8, 10) + '.' + d.slice(5, 7) + '.';
 function sapSyncText(s) {
   const t = { newSap: 0, deleted: 0, matched: 0 };

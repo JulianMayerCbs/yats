@@ -54,6 +54,26 @@ async function checkSync() {
     assert.equal(nodes.sapSync.disabled, false);
     if (mode === 'timeout') assert.match(saved.message, /unklar/);
   }
+  run('state.weekStart = new Date(2024, 11, 30)');
+  assert.equal(run('initWeek().year'), 2024);
+  context.localStorage.getItem = () => 'false';
+  assert.equal(run('initWeek().year'), 2025);
+  for (const n of [2, 12]) {
+    const calls = [];
+    run('fn => sapCall = fn')(async (url, body) => {
+      assert.equal(url, '/api/sap/initialize');
+      assert.equal(body.year, 2025);
+      calls.push(body.month);
+      if (n === 2 && body.month === n) nodes.initCancel.onclick();
+      return { sapRows: 0, conflicts: [] };
+    });
+    run(`$('initDialog').showModal = () => {}`);
+    nodes.sapInit.onclick();
+    await nodes.initStart.onclick();
+    assert.deepEqual(calls, Array.from({ length: n }, (_, i) => i + 1));
+    assert.equal(nodes.initProgress.value, n);
+    assert.match(nodes.initStatus.textContent, n === 2 ? /Abgebrochen/ : /Fertig/);
+  }
 }
 
 module.exports = checkSync;

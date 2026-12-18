@@ -9,9 +9,10 @@ const root = path.resolve(__dirname, '..');
 const live = path.join(root, 'public');
 const files = ['analytics.css', 'analytics.html', 'analytics.js', 'app.js', 'auswertung.css',
   'auswertung.html', 'auswertung.js', 'back.js', 'brands.js', 'budget.css', 'budget.html',
-  'budget.js', 'favicon.ico', 'index.html', 'sap-log.js', 'style.css', 'verlauf.html', 'verlauf.js'];
+  'budget.js', 'favicon.ico', 'index.html', 'sap-log.js', 'setup.html', 'setup.js', 'style.css', 'verlauf.html', 'verlauf.js'];
 const runtime = ['server.js', 'lib/store.js', 'lib/csv.js', 'lib/calendar.js',
-  'lib/analysis.js', 'lib/budget.js', 'lib/forecast.js', 'lib/data.js', 'lib/config.js', 'lib/api.js'];
+  'lib/analysis.js', 'lib/budget.js', 'lib/forecast.js', 'lib/data.js', 'lib/config.js', 'lib/api.js',
+  'lib/schema.js', 'tools/init-data.js', 'tools/sap.js', 'tools/sap-api.js', 'tools/sap-edge.js'];
 
 function hash(dir, names) {
   if (!fs.lstatSync(dir).isDirectory()) throw Error('Kein regulärer Ordner.');

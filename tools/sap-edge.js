@@ -16,7 +16,6 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const data = require('../lib/data');
 
 const PROFILE = path.join(process.env.LOCALAPPDATA || '.', 'yats', 'sap-edge');
 const LOGIN_PAGE = /^https:\/\/login\.microsoftonline\.com\//;
@@ -31,7 +30,7 @@ class SessionError extends Error {
 }
 
 // Konfiguration prüfen – nur ein HTTPS-Ursprung, dreistelliger Mandant, relative Dienstpfade, lokaler Port
-function config(sap = data.settings.sap) {
+function config(sap = require('../lib/data').settings.sap) {
   const service = s => typeof s === 'string' && /^\/[\w/-]+\/$/.test(s);
   let origin;
   try { origin = new URL(sap.origin); } catch { origin = null; }

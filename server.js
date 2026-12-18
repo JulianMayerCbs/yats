@@ -2,8 +2,10 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const data = require('./lib/data');
-const api = require('./lib/api');
+const { setupState, initialize, chooseFolder } = require('./tools/init-data');
+const setup = setupState();
+const data = !setup && require('./lib/data');
+const api = !setup && require('./lib/api');
 const port = Number(process.env.PORT || 4711);
 const hosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
 const publicDir = path.join(__dirname, 'public');
@@ -23,6 +25,14 @@ async function modify(route, body) {
     data.write('sap-log.json', JSON.stringify(runs));
     return { id: runs[index === -1 ? runs.length - 1 : index].id };
   }
+  if (route === 'POST /api/sap/initialize') {
+    if (!data.sapEnabled) throw Error('SAP ist nicht eingerichtet.');
+    try { return await require('./tools/sap').initializeMonth(body.year, body.month); }
+    catch (err) {
+      if (err.status || err.code) throw err;
+      throw Object.assign(Error('SAP-Daten fehlen oder sind unvollständig. Sitzung und Monat prüfen.'), { status: 502 });
+    }
+  }
   if (route === 'POST /api/sap/sync' || route === 'POST /api/sap/transfer') {
     if (!data.sapEnabled) throw Error('SAP ist nicht eingerichtet.');
     const sap = require('./tools/sap');
@@ -31,7 +41,7 @@ async function modify(route, body) {
       await sap.connect();
       return await (range ? sap.sync(...range) : sap.transfer(body.submit === true));
     } catch (err) {
-      console.error(new Date().toLocaleTimeString('de-DE'), route, err.message);
+      console.error(new Date().toLocaleTimeString('de-DE'), route, err.status || 502);
       if (err.status || typeof err.code === 'string') throw err;
       throw Object.assign(Error(err.name === 'TimeoutError' ? 'SAP antwortet nicht (Zeitüberschreitung).' : err.message),
         { status: 502 });
@@ -51,7 +61,10 @@ const server = http.createServer(async (req, res) => {
       return send(403, { error: 'Nur lokal in YATS.' });
     const url = new URL(req.url, `http://${req.headers.host}`);
     const route = `${req.method} ${url.pathname}`;
-    if (route === 'GET /api/health') return send(200, { app: 'YATS', pid: process.pid });
+    if (route === 'GET /api/health') return send(200, { app: 'YATS', pid: process.pid, setup: !!setup });
+    if (setup && route === 'GET /api/setup') return send(200, setup);
+    if (setup && !['GET /', 'GET /setup.js', 'GET /style.css', 'POST /api/setup', 'POST /api/setup/folder'].includes(route))
+      return send(404, { error: 'Zuerst YATS einrichten.' });
     if (req.method === 'GET') {
       if (url.pathname.startsWith('/api/')) {
         const revision = data.revision();
@@ -60,7 +73,7 @@ const server = http.createServer(async (req, res) => {
         res.setHeader('ETag', `"${revision}"`);
         return send(200, result);
       }
-      const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+      const name = url.pathname === '/' ? (setup ? 'setup.html' : 'index.html') : url.pathname.slice(1);
       const type = types[path.extname(name)];
       const file = path.join(publicDir, name);
       if (!/^[\w-]+\.\w+$/.test(name) || !type || !fs.existsSync(file) || !fs.lstatSync(file).isFile())
@@ -82,6 +95,28 @@ const server = http.createServer(async (req, res) => {
       text += part;
       if (text.length > 5e6) return send(413, { error: 'Eingabe zu groß.' });
     }
+    if (setup) {
+      if (req.headers.origin !== `http://${req.headers.host}` || req.headers['x-yats'] !== 'setup')
+        return send(403, { error: 'Nur lokal in YATS.' });
+      if (busy) return send(409, { error: 'Bereits eingerichtet.' });
+      if (route === 'POST /api/setup/folder') {
+        busy = true;
+        try { return send(200, { dir: await chooseFolder() }); }
+        catch { return send(503, { error: 'Ordnerdialog nicht verfügbar. Bitte Pfad eingeben.' }); }
+        finally { busy = false; }
+      }
+      try {
+        const { dir, sap } = JSON.parse(text);
+        initialize({ dir: setup.fixed ? setup.dir : dir, sap, link: !setup.fixed });
+      } catch (err) {
+        return send(400, { error: err.code || err instanceof SyntaxError || err instanceof TypeError
+          ? 'Ordner, Zugriffsrechte und Konfiguration prüfen.' : err.message });
+      }
+      busy = true;
+      send(200, { ok: true });
+      server.close();
+      return;
+    }
     const expected = req.headers['if-match']?.match(/^"([a-f0-9]{64})"$/)?.[1];
     if (!expected) return send(409, { error: 'Revision fehlt. Neu laden.' });
     if (busy) return send(409, { error: 'Änderung läuft. Neu laden.' });
@@ -96,5 +131,5 @@ const server = http.createServer(async (req, res) => {
     return send(err.status || (err.code ? 503 : 400), { error: message });
   }
 });
-data.revision();
+if (!setup) data.revision();
 server.listen(port, '127.0.0.1', () => console.log(`YATS läuft auf http://localhost:${port}`));

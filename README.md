@@ -1,0 +1,60 @@
+# YATS – Yet Another Time Sheet
+
+Lokaler Wochenkalender mit Projektbaum, Zwei-Wochen-FZA, Utilization, Analytics, Pre-Booked und optionalem SAP-Abgleich.
+Node.js 24, keine Paketinstallation. Die öffentliche Demo läuft ausschließlich mit erfundenen Daten.
+
+## Windows einrichten
+
+1. Stabilen Checkout verwenden. Im eigenen OneDrive einen **privaten, nicht freigegebenen** Ordner
+   `Zeiterfassung` anlegen und im Explorer „Immer auf diesem Gerät behalten“ wählen.
+2. `yats.json` enthält nur `cbs Group` und `Zeiterfassung`. Wer ein anderes Konto oder einen anderen Ordner
+   verwendet, **muss den Pfad anpassen**. Vorrang hat `YATS_DATA_DIR` (absoluter Pfad), danach die ignorierte
+   Datei `yats.local.json` im Checkout, z. B. `{"dataDir":"D:\\MeinOneDrive\\Zeiterfassung"}`.
+   Sonst wird unter `HKCU\Software\Microsoft\OneDrive\Accounts\Business*` exakt ein Konto nach
+   `DisplayName` gesucht und dessen `UserFolder` verwendet. `%OneDriveCommercial%` ist bei mehreren
+   Konten nicht eindeutig. Bei einem Fehler gibt es keinen Ersatzordner im Repository.
+3. Nur für **leere** Ordner `node tools\init-data.js` ausführen. Das erzeugt fünf leere Tabellen und
+   `config.json` aus `config.example.json`. Für eine separate Testinstallation mit Fantasiedaten
+   stattdessen `node tools\init-data.js --demo` verwenden. Bestehende Daten nicht initialisieren.
+   Kontospezifische Einstellungen intern beziehen. `adminProject`, `travelKeywords` und `brands`
+   (Suchtext und vier Hex-Farben) lokal pflegen, danach neu starten.
+4. `start.cmd` öffnet Edge mit einem separaten lokalen YATS-Profil; bei aktivem SAP zusätzlich das Launchpad zur eigenen Anmeldung.
+   Alternativ `node server.js` und <http://localhost:4711/> öffnen. Für die Taskleiste optional
+   `.\install-shortcut.ps1` ausführen und den Startmenü-Eintrag anheften.
+
+## Arbeiten
+
+Projekt auswählen, im Kalender einen Block ziehen und Rechnungstext eintragen. Lokale Einträge sind
+editierbar. Der Kalender aktualisiert sich bei Fokus und regelmäßig im Leerlauf. Die Uhr zeigt den
+Sync-Verlauf, der Ausknopf beendet den lokalen Server. **SAP ist standardmäßig aus.** Einrichtung und
+Wirkung des Sync-Knopfs einschließlich Löschen: [SAP-Anleitung](docs/sap-sync.md).
+
+`buchungen.csv`, `projekte.csv`, `kalender.csv`, `rollstunden.csv`, `budget.csv`, `config.json`
+und der optionale Verlauf `sap-log.json` gehören ausschließlich in den externen Ordner. Für den
+HR-Import die Quelldatei dort ablegen und `node tools\import-rollstunden.js export.csv` ausführen.
+`node tools\import-sap-export.js` normalisiert dort `sap-export.csv` zu `sap-zeiten.csv`.
+Keine automatischen Backups oder Git-Aktionen; bei Bedarf die OneDrive-Versionierung nutzen.
+
+**Nur auf einem Gerät zurzeit schreiben.** OneDrive ist keine verteilte Datenbank. Vor dem Gerätewechsel
+Synchronisation abwarten. YATS sperrt während der Änderung über `.yats.lock`, schreibt über eine temporäre
+Datei im selben Ordner und ersetzt die Zieldatei atomar. Es gibt keine Transaktion über mehrere Dateien.
+Bei fremder Sperre nur lesen, bei Konfliktkopien beide Stände prüfen, nie blind überschreiben. Nach einem
+Absturz eine verwaiste Sperre erst manuell entfernen, wenn auf dem angegebenen Gerät kein Schreiber mehr
+läuft und der Abgleich abgeschlossen ist. Bei HTTP 409 neu laden und die Änderung erneut prüfen.
+Bei Dateisperren Excel schließen. Fehlende Dateien nicht durch leere Tabellen ersetzen.
+
+## Entwickeln und veröffentlichen
+
+- `node --test` und `node tools\check-ui.js` arbeiten mit fiktiven Daten ohne SAP.
+- `node tools\build-pages.js` erzeugt `dist` aus der gemeinsamen UI, Kernlogik und Beispieldaten. Die
+  Demo schreibt nur in den Arbeitsspeicher der jeweiligen Seite. Kein automatisches Veröffentlichen.
+- `node tools\update-ui.js prepare name`, anschließend `check name` und bei gestoppter App
+  `install name PRÜFSUMME` wechseln ausschließlich die geprüfte Oberfläche. Rückweg: `undo name`.
+- Vor jedem Push die Remote-Referenzen einschließlich `origin/gh-pages` aktualisieren, dann
+  `node tools\check-public.js --metadata PFAD` aufrufen (externe Textdatei mit PR-Titel und Beschreibung).
+  Der lokale Check benötigt die echten, vollständigen Referenzdaten. Weitere Schreibweisen und Kürzel
+  bei Bedarf unter `privateTerms` im externen `config.json` ergänzen. Er prüft Git-Historie, Referenzen,
+  Index, Arbeitsdateien und Demo. Bei Treffern nicht pushen. Den Diff zusätzlich manuell prüfen:
+  Mustererkennung erkennt nicht jeden Freitext oder unbekannte Geheimnisse.
+  Den mitgelieferten Hook pro Push mit `git -c core.hooksPath=.githooks push origin HEAD` aktivieren,
+  sofern keine anderen lokalen Hooks eingerichtet sind. Bestehende Hooks nicht umgehen.

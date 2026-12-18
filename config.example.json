@@ -1,0 +1,20 @@
+{
+  "adminProject": "Intern - Verwaltung",
+  "travelKeywords": ["international", "Flug", "flight"],
+  "brands": [
+    { "match": "Wolkenwäscherei Flausch", "colors": ["#e4f1ff", "#12437a", "#287cbe", "#64bdea"] }
+  ],
+  "sap": {
+    "enabled": false,
+    "origin": "https://sap.example.com",
+    "client": "100",
+    "language": "DE",
+    "timesheetService": "/sap/opu/odata/sap/Z_TIMESHEET_SRV/",
+    "employeeService": "/sap/opu/odata/sap/Z_EMPLOYEE_SRV/",
+    "entityType": "Z_TIMESHEET_SRV.TimeEntry",
+    "appHash": "ZTimeEntry-manage",
+    "edgeDebugPort": 9222,
+    "partTimeRole": "PART",
+    "kinds": { "9001": "fakturiert", "9002": "nicht fakturiert", "9003": "Reise", "9004": "Teilzeit" }
+  }
+}

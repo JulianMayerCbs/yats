@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YATS – Analytics</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="analytics.css">
+</head>
+<body class="ax">
+  <header class="bar">
+    <button id="back" class="back" title="Zurück zur Zeiterfassung (Alt+←)">‹ Zeiterfassung</button>
+    <b>Analytics</b>
+    <div class="tabs" id="periods">
+      <button data-p="all">Alles</button>
+      <button data-p="year">Dieses Jahr</button>
+      <button data-p="lastyear">Vorjahr</button>
+      <button data-p="12m">Letzte 12 Monate</button>
+      <button data-p="month">Dieser Monat</button>
+      <button data-p="lastmonth">Vormonat</button>
+    </div>
+    <label class="muted">von <input type="date" id="from"></label>
+    <label class="muted">bis <input type="date" id="to"></label>
+    <input id="q" class="find" type="search" placeholder="Freitext-Filter" autocomplete="off"
+      title="Alle Wörter müssen in Kunde, Projekt, Arbeitspaket, Rolle, Texten, Ort oder SAP-Nr. vorkommen">
+    <div class="spacer"></div>
+    <span id="total" class="muted"></span>
+    <button id="reset" title="Layout, Filter und Zeitraum zurücksetzen">Zurücksetzen</button>
+  </header>
+
+  <main class="ax-main">
+    <aside class="panel fields">
+      <h2>Felder</h2>
+      <p class="muted hint">In <b>Zeilen</b>, <b>Spalten</b> oder <b>Filter</b> ziehen (Doppelklick = Zeile). ▾ am Feld = Werte filtern.</p>
+      <div id="fieldList" class="zone list" data-zone="fields"></div>
+      <h2>Vorlagen</h2>
+      <div id="presets" class="presets"></div>
+    </aside>
+
+    <section class="work">
+      <div class="panel zones">
+        <div class="zrow"><span class="zl">Filter</span><div id="zFilters" class="zone" data-zone="filters"></div></div>
+        <div class="zrow"><span class="zl">Zeilen</span><div id="zRows" class="zone" data-zone="rows"></div></div>
+        <div class="zrow"><span class="zl">Spalten</span><div id="zCols" class="zone" data-zone="cols"></div></div>
+        <div class="zrow opts">
+          <label>Wert <select id="measure"></select></label>
+          <label>Anzeige <select id="show">
+            <option value="abs">Werte</option><option value="tot">% der Gesamtsumme</option>
+            <option value="row">% der Zeile</option><option value="col">% der Spalte</option>
+          </select></label>
+          <label>Sortierung <select id="sort">
+            <option value="label">nach Bezeichnung</option><option value="desc">nach Summe absteigend</option>
+            <option value="asc">nach Summe aufsteigend</option>
+          </select></label>
+          <label><input type="checkbox" id="heat"> Heatmap</label>
+          <label><input type="checkbox" id="subtotals" checked> Zwischensummen</label>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Grafik</h2>
+          <div class="tabs" id="chartTypes">
+            <button data-c="stack">Säulen gestapelt</button>
+            <button data-c="group">Säulen nebeneinander</button>
+            <button data-c="hbar">Balken</button>
+            <button data-c="line">Linie</button>
+          </div>
+          <span id="legend" class="legend"></span>
+        </div>
+        <div id="chart" class="chart"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Pivot</h2><span class="muted">Zelle anklicken = Buchungen unten anzeigen</span></div>
+        <div class="table-wrap pivot-wrap"><table id="pivot"></table></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Buchungen</h2><span id="listInfo" class="muted"></span><span id="cellSel"></span></div>
+        <div class="table-wrap list-wrap"><table id="list"></table></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="pop" class="pop" hidden></div>
+  <div id="tip" class="tip" hidden></div>
+  <script src="brands.js"></script>
+  <script src="analytics.js"></script>
+  <script src="back.js"></script>
+</body>
+</html>

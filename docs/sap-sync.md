@@ -1,0 +1,42 @@
+# SAP-Sync
+
+Gleicht YATS mit den eigenen Zeiteintr?gen in SAP ab (OData v2). Nur f?r das eigene SAP-Konto auf dem
+eigenen Rechner verwenden.
+
+## Anmeldung ?ber das eigene Edge-Profil
+
+`start.cmd` startet bei aktivem SAP ein separates Edge-Profil unter `%LOCALAPPDATA%\yats\sap-edge`
+mit DevTools-Port (nur `127.0.0.1`) und ?ffnet YATS und das SAP-Launchpad. Dort meldet man sich
+selbst regul?r per SSO an. `tools/sap-edge.js` liest die Sitzung dieses Profils zur Laufzeit ?ber den
+lokalen DevTools-Port aus und h?lt sie **nur im Speicher**. Sitzungswerte werden nie geloggt, ausgegeben
+oder in Dateien, Tests oder den Datenordner geschrieben; `tools/check-public.js` blockiert sie zus?tzlich.
+Ist die Sitzung abgelaufen, meldet der Sync-Knopf das (HTTP 401) und ?ffnet das Launchpad erneut.
+`node tools/sap.js session [--wait SEK]` startet bzw. pr?ft die Sitzung von der Kommandozeile.
+Der Ausknopf schlie?t bei aktivem SAP auch dieses Edge.
+
+## Konfiguration
+
+Im **externen** `config.json` unter `sap`:
+
+| Schl?ssel | Bedeutung |
+|---|---|
+| `enabled` | `true` zeigt den Sync-Knopf |
+| `origin` | HTTPS-Ursprung des SAP-Systems |
+| `client`, `language` | Mandant (dreistellig, als Text) und Anmeldesprache |
+| `timesheetService`, `employeeService` | relative Dienstpfade mit f?hrendem und abschlie?endem `/` |
+| `entityType` | Entit?tstyp der Zeiteintr?ge |
+| `appHash` | Launchpad-Ziel der Zeiterfassungs-App |
+| `edgeDebugPort` | lokaler DevTools-Port des eigenen Edge-Profils (1024?65535) |
+| `partTimeRole`, `kinds` | Teilzeit-Leistungsart und Code ? Stundenart |
+
+Beispielwerte ohne echtes System: `config.example.json`. Nach ?nderungen am `config.json` YATS neu starten.
+
+## Ablauf
+
+`node tools/sap.js sync --check` liest SAP zum Vergleich. `sync` aktualisiert auch die lokalen Projekte,
+Kalender und Buchungen f?r Vorwoche bis Folgewoche. `transfer` pr?ft nur, `transfer --submit` schreibt
+die vorgemerkten ?nderungen nach erneuter Pr?fung und gleicht die betroffenen Tage ab.
+Der **SAP-Sync-Knopf f?hrt alle Schritte einschlie?lich Anlegen, ?ndern und L?schen aus**.
+Bei unklarer Antwort zuerst den tats?chlichen Stand pr?fen, nie blind erneut senden.
+Die lokale Sendesperre in `%LOCALAPPDATA%\yats\sap-sent.json` nicht manuell zur?cksetzen.
+Der Verlauf neuer UI-L?ufe liegt im externen `sap-log.json`, nicht im Browser.

@@ -1,0 +1,99 @@
+'use strict';
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const data = require('./lib/data');
+const api = require('./lib/api');
+const port = Number(process.env.PORT || 4711);
+const hosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
+const publicDir = path.join(__dirname, 'public');
+const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.ico': 'image/x-icon' };
+let busy = false;
+
+function log() {
+  return fs.existsSync(data.file('sap-log.json')) ? JSON.parse(data.read('sap-log.json')) : [];
+}
+
+async function modify(route, body) {
+  if (route === 'POST /api/sap-log') {
+    const runs = log();
+    const index = runs.findIndex(r => r.id === body.id);
+    if (index === -1) runs.push({ ...body, id: (runs.at(-1)?.id || 0) + 1 });
+    else runs[index] = body;
+    data.write('sap-log.json', JSON.stringify(runs));
+    return { id: runs[index === -1 ? runs.length - 1 : index].id };
+  }
+  if (route === 'POST /api/sap/sync' || route === 'POST /api/sap/transfer') {
+    if (!data.sapEnabled) throw Error('SAP ist nicht eingerichtet.');
+    const sap = require('./tools/sap');
+    try {
+      await sap.connect();
+      return await (route.endsWith('/sync') ? sap.sync(body.from, body.to) : sap.transfer(body.submit === true));
+    } catch (err) {
+      console.error(new Date().toLocaleTimeString('de-DE'), route, err.message);
+      if (err.status || typeof err.code === 'string') throw err;
+      throw Object.assign(Error(err.name === 'TimeoutError' ? 'SAP antwortet nicht (Zeitüberschreitung).' : err.message),
+        { status: 502 });
+    }
+  }
+  return api.update(route, body);
+}
+
+const server = http.createServer(async (req, res) => {
+  function send(code, body, type = 'application/json; charset=utf-8') {
+    res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" });
+    res.end(Buffer.isBuffer(body) ? body : JSON.stringify(body));
+  }
+  try {
+    if (!hosts.has(req.headers.host) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`))
+      return send(403, { error: 'Nur lokal in YATS.' });
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    const route = `${req.method} ${url.pathname}`;
+    if (route === 'GET /api/health') return send(200, { app: 'YATS', pid: process.pid });
+    if (req.method === 'GET') {
+      if (url.pathname.startsWith('/api/')) {
+        const revision = data.revision();
+        const result = url.pathname === '/api/sap-log' ? log() : api.get(url);
+        if (data.revision() !== revision) return send(409, { error: 'Daten geändert. Neu laden.' });
+        res.setHeader('ETag', `"${revision}"`);
+        return send(200, result);
+      }
+      const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+      const type = types[path.extname(name)];
+      const file = path.join(publicDir, name);
+      if (!/^[\w-]+\.\w+$/.test(name) || !type || !fs.existsSync(file) || !fs.lstatSync(file).isFile())
+        return send(404, { error: 'Nicht gefunden.' });
+      return send(200, fs.readFileSync(file), type + (name.endsWith('.ico') ? '' : '; charset=utf-8'));
+    }
+    if (busy) return send(409, { error: 'Änderung läuft. Bitte neu laden.' });
+    if (route === 'POST /api/shutdown' && req.headers['x-yats'] === 'shutdown') {
+      server.close();
+      send(200, { ok: true });
+      // wie zuvor: das eigene SAP-Edge (mit dem Launchpad) mit schließen
+      if (data.sapEnabled) setTimeout(() => require('./tools/sap-edge').closeEdge().catch(() => null), 300);
+      return;
+    }
+    if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(415, { error: 'JSON erwartet.' });
+    let text = '';
+    req.setEncoding('utf8');
+    for await (const part of req) {
+      text += part;
+      if (text.length > 5e6) return send(413, { error: 'Eingabe zu groß.' });
+    }
+    const expected = req.headers['if-match']?.match(/^"([a-f0-9]{64})"$/)?.[1];
+    if (!expected) return send(409, { error: 'Revision fehlt. Neu laden.' });
+    if (busy) return send(409, { error: 'Änderung läuft. Neu laden.' });
+    busy = true;
+    try {
+      const { result, revision } = await data.change(expected, () => modify(route, JSON.parse(text)));
+      res.setHeader('ETag', `"${revision}"`);
+      return send(200, result);
+    } finally { busy = false; }
+  } catch (err) {
+    const message = err.code ? 'Datei fehlt oder ist gesperrt. OneDrive und Excel prüfen.' : err.message;
+    return send(err.status || (err.code ? 503 : 400), { error: message });
+  }
+});
+data.revision();
+server.listen(port, '127.0.0.1', () => console.log(`YATS läuft auf http://localhost:${port}`));

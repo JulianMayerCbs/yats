@@ -1,0 +1,27 @@
+# Persönliche Daten bleiben lokal – nie ins Git
+config.json
+*.local.json
+.env*
+*.csv
+!/examples/data/*.csv
+/data/
+backup/
+import/
+notizen/
+sap-edge/
+sap-sent.json
+sap-log.json
+*.alt
+*.migriert
+*.bundle
+*.log
+*.mp4
+*.lock
+~$*
+dist/
+.ui-*/
+CLAUDE.local.md
+HISTORY-CONTEXT.md
+docs/demo.mp4
+*.tmp
+.claude/settings.local.json

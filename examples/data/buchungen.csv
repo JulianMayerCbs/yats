@@ -1,0 +1,4 @@
+Id;Status;Datum;Stunden;Stundenart;Ziel;Ort;TextRechnung;TextIntern;Kunde;Projekt;SapNr;SapStatus;Erstellt;SapStunden;SapTexte
+demo-a;lokal;2026-12-15;2,25;fakturiert;DEMO|Regenbogen|MAL;Remote;Wolken sortieren;;Wolkenwäscherei Flausch;Himmelsfarben;;;2026-12-15T08:00:00Z;;
+demo-b;lokal;2026-12-16;4,00;fakturiert;DEMO|Regenbogen|MAL;Remote;Sternenstaub abfüllen;FORECAST;Wolkenwäscherei Flausch;Himmelsfarben;;;2026-12-16T08:00:00Z;;
+demo-c;lokal;2026-12-17;1,50;nicht fakturiert;I-DEMO||PLAN;Remote;Wetterplan zeichnen;Flausch;cbs;Intern - Verwaltung;;;2026-12-17T08:00:00Z;;

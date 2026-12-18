@@ -1,0 +1,56 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+
+async function checkSync() {
+  const read = name => fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8');
+  const noop = () => {};
+  const nodes = {};
+  let page;
+  const context = vm.createContext({
+    document: {
+      addEventListener: noop, documentElement: { style: { setProperty: noop } },
+      querySelectorAll: () => [], querySelector: () => ({ parentElement: { classList: { toggle: noop } } }),
+      getElementById: id => nodes[id] ??= { addEventListener: noop, style: {}, classList: { toggle: noop } },
+    },
+    window: { addEventListener: noop, open: url => { page = url; } }, innerWidth: 1280,
+    localStorage: { getItem: () => null }, fetch: () => new Promise(noop),
+  });
+  const run = code => vm.runInContext(code, context, { timeout: 1500 });
+  for (const file of ['brands.js', 'sap-log.js', 'app.js']) run(read(file));
+  nodes.sapHistory.onclick();
+  assert.equal(page, 'verlauf.html');
+  assert.match(read(page), /id="back"/);
+  assert.doesNotMatch(read('index.html'), /<dialog id="sapLog"/);
+  Object.assign(nodes.sapBusy, { showModal: noop, close: noop, querySelectorAll: () => [] });
+  nodes.sapDelta = { replaceChildren: noop };
+  run('render = fetchEntries = toast = () => {}');
+  const row = { date: '2026-01-02', hours: 1, target: 'Test', text: 'A; "B"\n<img>', problems: [] };
+  for (const mode of ['empty', 'blocked', 'success', 'failed', 'timeout', 'unconfirmed', 'changed']) {
+    const calls = [];
+    let saved;
+    run('fn => sapLogStore = fn')(async record => { saved = structuredClone(record); return 1; });
+    run('fn => sapCall = fn')(async (url, body) => {
+      calls.push(body?.submit);
+      if (url === '/api/sap/sync') return { from: row.date, to: row.date, results: [] };
+      if (!body.submit) return mode === 'empty' ? { nothing: true } :
+        { submitted: false, problems: mode === 'blocked' ? 1 : 0, results: [row] };
+      assert.match(nodes.sapDelta.innerHTML, /&lt;img&gt;/);
+      assert.equal(saved.delta[0].text, row.text);
+      if (mode === 'timeout') throw new Error('Timeout');
+      const result = { ...row, ok: mode === 'unconfirmed' ? undefined : mode !== 'failed' };
+      if (mode === 'changed') result.hours = 2;
+      return { submitted: true, results: [result], resync: { results: [{}] } };
+    });
+    await nodes.sapSync.onclick();
+    assert.deepEqual(calls, ['empty', 'blocked'].includes(mode) ? [undefined, false] : [undefined, false, true]);
+    assert.equal(saved.warning, !['success', 'empty'].includes(mode), mode);
+    assert.equal(nodes.sapSync.disabled, false);
+    if (mode === 'timeout') assert.match(saved.message, /unklar/);
+  }
+}
+
+module.exports = checkSync;
+if (require.main === module) checkSync().then(() => console.log('SAP-Sync mit Testdaten geprüft.'));

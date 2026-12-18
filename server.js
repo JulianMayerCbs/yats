@@ -2,7 +2,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { setupState, initialize, chooseFolder, targetDir } = require('./tools/init-data');
+const { setupState, initialize, chooseFolder } = require('./tools/init-data');
 const { create: createShortcuts, HINT } = require('./tools/shortcut');
 const { randomUUID } = require('node:crypto');
 let setup = setupState();
@@ -19,19 +19,25 @@ const publicDir = path.join(__dirname, 'public');
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.ico': 'image/x-icon' };
 let busy = false;
 let pendingImport;
+// Startscreen statt App: vor der Einrichtung und solange SAP eingerichtet, aber noch nicht initialisiert ist
+function pendingInit() {
+  try { return !setup && data.sapEnabled && api.status().needsInitialization; } catch { return false; }
+}
+const startScreen = () => setup ? 'setup' : pendingInit() ? 'init' : null;
 
-async function importStep({ dir, from, token, cancel }) {
+// Verknüpfungen sind Komfort: ein Fehler ist nur ein Hinweis, die Einrichtung bleibt gültig
+async function shortcutResult(choice) {
+  const result = { shortcuts: [], hint: HINT };
+  try { result.shortcuts = await createShortcuts({ startMenu: choice.startMenu === true, desktop: choice.desktop === true }); }
+  catch { result.warning = 'Verknüpfung nicht angelegt. Später install-shortcut.ps1 ausführen.'; }
+  return result;
+}
+
+async function importStep({ from, token, cancel, startMenu, desktop }) {
   let run = pendingImport;
   if (token === undefined) {
     if (run) throw Error('Initialisierung läuft bereits. Bitte kurz warten.');
-    dir = targetDir(dir);
-    if (dir !== data.dir) {
-      if (data.fixedDir) throw Error('YATS_DATA_DIR gibt den Ordner vor.');
-      if (!api.status().needsInitialization)
-        throw Error('Ordnerwechsel nur vor der ersten Buchung oder dem ersten Projekt möglich.');
-      if (fs.existsSync(dir) && fs.readdirSync(dir).length) throw Error('Einen leeren Datenordner wählen.');
-    }
-    run = { revision: data.revision(), steps: require('./tools/sap').initializeRange(from, dir) };
+    run = { revision: data.revision(), steps: require('./tools/sap').initializeRange(from), shortcuts: { startMenu, desktop } };
   } else if (!run || run.token !== token) {
     throw Error('Initialisierung abgelaufen. Zeitraum erneut einlesen.');
   }
@@ -41,7 +47,7 @@ async function importStep({ dir, from, token, cancel }) {
   data.assertCurrent(run.revision);
   try {
     const { value, done } = await run.steps.next();
-    if (done) return { ...value, dir: data.dir };
+    if (done) return { ...value, done: true, shortcuts: run.shortcuts };
     run.token = randomUUID();
     run.timer = setTimeout(() => { pendingImport = null; }, 60000);
     pendingImport = run;
@@ -64,13 +70,6 @@ async function modify(route, body) {
     else runs[index] = body;
     data.write('sap-log.json', JSON.stringify(runs));
     return { id: runs[index === -1 ? runs.length - 1 : index].id };
-  }
-  if (route === 'POST /api/sap/initialize') {
-    // Systemwerte erst hier: die Launchpad-Adresse aktiviert SAP in der config.json des Datenordners
-    if (body.token === undefined && !data.sapEnabled && body.launchpad)
-      data.saveSap(require('./tools/sap-edge').fromLaunchpad(body.launchpad));
-    if (!data.sapEnabled) throw Error('SAP-Launchpad-Adresse angeben.');
-    return importStep(body);
   }
   if (route === 'POST /api/sap/sync' || route === 'POST /api/sap/transfer') {
     if (!data.sapEnabled) throw Error('SAP ist nicht eingerichtet.');
@@ -113,13 +112,18 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`);
     const route = `${req.method} ${url.pathname}`;
     if (route === 'GET /api/health') return send(200, { app: 'YATS', pid: process.pid, setup: !!setup });
-    if (setup && route === 'GET /api/setup') return send(200, setup);
+    if (route === 'GET /api/setup') {
+      if (!startScreen()) return send(404, { error: 'Bereits eingerichtet.' });
+      // nach der Einrichtung sind Ordner und Launchpad-Adresse fest; offen ist nur noch die Initialisierung
+      return send(200, setup ? { ...setup, configured: false, launchpad: '' }
+        : { dir: data.dir, fixed: true, configured: true, launchpad: require('./tools/sap-edge').config().launchpad });
+    }
+    // Vorbelegung: offener Launchpad-Tab im YATS-Edge, sonst null
+    if (route === 'GET /api/setup/launchpad')
+      return send(startScreen() ? 200 : 404, { launchpad: setup ? await require('./tools/sap-edge').findLaunchpad() : null });
     if (setup && !['GET /', 'GET /setup.js', 'GET /style.css', 'POST /api/setup', 'POST /api/setup/folder'].includes(route))
       return send(404, { error: 'Zuerst YATS einrichten.' });
     if (req.method === 'GET') {
-      // Vorbelegung für „SAP initialisieren …“: Launchpad-Tab im YATS-Edge, sonst null
-      if (route === 'GET /api/sap/launchpad')
-        return send(200, { launchpad: data.sapEnabled ? null : await require('./tools/sap-edge').findLaunchpad() });
       if (url.pathname.startsWith('/api/')) {
         const revision = data.revision();
         const result = url.pathname === '/api/sap-log' ? log() : api.get(url);
@@ -127,7 +131,7 @@ const server = http.createServer(async (req, res) => {
         res.setHeader('ETag', `"${revision}"`);
         return send(200, result);
       }
-      const name = url.pathname === '/' ? (setup ? 'setup.html' : 'index.html') : url.pathname.slice(1);
+      const name = url.pathname === '/' ? (startScreen() ? 'setup.html' : 'index.html') : url.pathname.slice(1);
       const type = types[path.extname(name)];
       const file = path.join(publicDir, name);
       if (!/^[\w-]+\.\w+$/.test(name) || !type || !fs.existsSync(file) || !fs.lstatSync(file).isFile())
@@ -149,9 +153,22 @@ const server = http.createServer(async (req, res) => {
       text += part;
       if (text.length > 5e6) return send(413, { error: 'Eingabe zu groß.' });
     }
+    const fromSetup = req.headers.origin === `http://${req.headers.host}` && req.headers['x-yats'] === 'setup';
+    // Erstinitialisierung nur vom Startscreen und nur einmal: danach gilt nur noch der SAP-Sync
+    if (route === 'POST /api/sap/initialize') {
+      if (!fromSetup) return send(403, { error: 'Nur lokal in YATS.' });
+      if (busy) return send(409, { error: 'Änderung läuft. Bitte kurz warten.' });
+      if (startScreen() !== 'init') return send(409, { error: setup ? 'Zuerst YATS einrichten.' : 'SAP ist bereits initialisiert.' });
+      busy = true;
+      try {
+        const { result, revision } = await data.change(data.revision(), () => importStep(JSON.parse(text)));
+        res.setHeader('ETag', `"${revision}"`);
+        if (result.done) Object.assign(result, await shortcutResult(result.shortcuts));
+        return send(200, result);
+      } finally { busy = false; }
+    }
     if (setup) {
-      if (req.headers.origin !== `http://${req.headers.host}` || req.headers['x-yats'] !== 'setup')
-        return send(403, { error: 'Nur lokal in YATS.' });
+      if (!fromSetup) return send(403, { error: 'Nur lokal in YATS.' });
       if (busy) return send(409, { error: 'Bereits eingerichtet.' });
       if (route === 'POST /api/setup/folder') {
         busy = true;
@@ -159,22 +176,20 @@ const server = http.createServer(async (req, res) => {
         catch { return send(503, { error: 'Ordnerdialog nicht verfügbar. Bitte Pfad eingeben.' }); }
         finally { busy = false; }
       }
-      let shortcuts;
+      let body;
       try {
-        const { dir, startMenu, desktop } = JSON.parse(text);
-        shortcuts = { startMenu: startMenu === true, desktop: desktop === true };
-        // config.json aus config.example.json, SAP aus; die Systemwerte erfasst erst „SAP initialisieren …“
-        initialize({ dir: setup.fixed ? setup.dir : dir, link: !setup.fixed });
+        body = JSON.parse(text);
+        // SAP-Systemwerte nur aus einer gültigen Launchpad-Adresse; ohne Adresse wird YATS ohne SAP eingerichtet
+        const sap = body.launchpad ? require('./tools/sap-edge').fromLaunchpad(body.launchpad) : undefined;
+        initialize({ dir: setup.fixed ? setup.dir : body.dir, link: !setup.fixed, sap });
       } catch (err) {
         return send(400, { error: err.code || err instanceof SyntaxError || err instanceof TypeError
           ? 'Ordner, Zugriffsrechte und Konfiguration prüfen.' : err.message });
       }
       openData();
-      // Verknüpfungen sind Komfort: ein Fehler ist nur ein Hinweis, die Einrichtung bleibt gültig
-      const result = { ok: true, shortcuts: [], hint: HINT };
-      try { result.shortcuts = await createShortcuts(shortcuts); }
-      catch { result.warning = 'Verknüpfung nicht angelegt. Später install-shortcut.ps1 ausführen.'; }
-      return send(200, result);
+      // mit SAP folgt direkt die Initialisierung; die Verknüpfungen entstehen danach
+      if (pendingInit()) return send(200, { ok: true, initialize: true });
+      return send(200, { ok: true, ...await shortcutResult(body) });
     }
     if (route.startsWith('POST /api/setup')) return send(409, { error: 'Bereits eingerichtet.' });
     const expected = req.headers['if-match']?.match(/^"([a-f0-9]{64})"$/)?.[1];

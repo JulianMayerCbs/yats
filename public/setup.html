@@ -7,19 +7,37 @@
 <body>
 <main class="setup">
   <h1>YATS einrichten</h1>
-  <form id="setup">
+  <form id="setup" novalidate>
     <h2>Wo sollen die lokalen Daten liegen?</h2>
-    <p>Wähle einen privaten, leeren Ordner außerhalb des Repositories oder verknüpfe einen vollständigen YATS-Ordner. Bestehende Dateien werden nicht ersetzt.</p>
+    <p id="dirText">Wähle einen privaten, leeren Ordner außerhalb des Repositories oder verknüpfe einen vollständigen YATS-Ordner. Bestehende Dateien werden nicht ersetzt.</p>
     <label for="dir">Absoluter Ordnerpfad</label>
     <input id="dir" required autocomplete="off">
     <button type="button" id="choose">Ordner auswählen …</button>
+    <h2>SAP</h2>
+    <p>Melde dich vorher in diesem YATS-Edge-Fenster in einem neuen Tab am SAP-Launchpad an. YATS übernimmt die Adresse dann von selbst, sonst kopierst du sie aus der Adresszeile. Ohne Adresse wird YATS ohne SAP eingerichtet.</p>
+    <label for="launchpad">SAP-Launchpad-Adresse</label>
+    <input id="launchpad" type="url" spellcheck="false" autocomplete="off" aria-describedby="launchpadHint"
+      placeholder="https://sap.example.com/sap/bc/ui2/flp?sap-client=…">
+    <div id="launchpadHint" class="muted">https mit sap-client, ohne Zugangsdaten.</div>
+    <div id="fromBox" hidden>
+      <label for="from">Startdatum</label>
+      <input id="from" type="date" min="1000-01-01" required aria-describedby="range">
+      <div id="range" class="muted"></div>
+    </div>
     <h2>Verknüpfung</h2>
     <label class="check"><input type="checkbox" id="startMenu" checked> Verknüpfung im Startmenü</label>
     <label class="check"><input type="checkbox" id="desktop" checked> Verknüpfung auf dem Desktop</label>
-    <p>SAP richtest du danach in YATS mit „SAP initialisieren …“ ein.</p>
-    <button class="primary" id="save" disabled>Einrichtung speichern</button>
+    <button class="primary" id="save" disabled>Einrichten</button>
   </form>
+  <div id="busy" class="sap-progress" hidden>
+    <div>
+      <h2>SAP wird initialisiert …</h2>
+      <progress id="progress" value="0" aria-label="Abgeschlossene Monate"></progress>
+    </div>
+  </div>
   <p role="status" id="message"></p>
+  <div id="conflicts" class="sap-dlg-body"></div>
+  <button id="cancel" hidden>Nach diesem Monat abbrechen</button>
   <button class="primary" id="open" hidden>YATS öffnen</button>
 </main>
 <script src="setup.js"></script>

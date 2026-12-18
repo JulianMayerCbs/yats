@@ -46,7 +46,7 @@ const runtime = `(() => {
     } catch (e) { return Response.json({ error: e.message }, { status: 400 }); }
   };
   document.addEventListener('DOMContentLoaded', () => {
-    for (const id of ['sapInit', 'sapSync', 'sfSync', 'powerOff']) {
+    for (const id of ['sapSync', 'sfSync', 'powerOff']) {
       const button = document.getElementById(id);
       if (button) button.hidden = true;
     }

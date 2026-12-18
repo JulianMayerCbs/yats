@@ -17,7 +17,6 @@
     <span id="findCount" class="muted find-count"></span>
     <div class="spacer"></div>
     <div id="weekSum" class="muted"></div>
-    <button id="sapInit" hidden title="Zeitraum aus SAP lesen, ohne etwas zu übertragen">SAP initialisieren …</button>
     <button id="sapSync" hidden title="Buchungen aus SAP holen, Vorgemerktes prüfen und ohne Rückfrage anlegen, ändern oder löschen">⟳ SAP-Sync</button>
     <button id="sfSync" hidden title="Genehmigte Rollstunden (Wochenend-/Feiertagsarbeit) aus dem SuccessFactors-Zeitkonto lesen – zeigt, welche Anträge genehmigt sind; in SuccessFactors wird nichts geändert">⟳ Rollstunden-Sync</button>
     <button id="sapHistory" title="SAP-Sync-Verlauf in eigenem Fenster öffnen" aria-label="SAP-Sync-Verlauf öffnen">
@@ -113,28 +112,6 @@
     <span>FZA-Balance <strong id="fzaValue"></strong></span>
   </output>
   <div id="toast" class="toast"></div>
-  <dialog id="initDialog" class="sap-dlg" aria-labelledby="initTitle">
-    <h3 id="initTitle">SAP initialisieren</h3>
-    <div id="initSap" hidden>
-      <label for="initLaunchpad">SAP-Launchpad-Adresse</label>
-      <input id="initLaunchpad" type="url" spellcheck="false" autocomplete="off" aria-describedby="initSapHint"
-        placeholder="https://sap.example.com/sap/bc/ui2/flp?sap-client=…">
-      <div id="initSapHint" class="muted">Das SAP-Launchpad im YATS-Edge anmelden und die Adresse aus der Adresszeile kopieren: https, mit sap-client. Keine Zugangsdaten.</div>
-    </div>
-    <label for="initDir">Datenordner (absoluter Pfad)</label>
-    <input id="initDir" required autocomplete="off" aria-describedby="initHint">
-    <div id="initHint" class="muted"></div>
-    <label for="initFrom">Startdatum</label>
-    <input id="initFrom" type="date" min="1000-01-01" required>
-    <p id="initRange"></p>
-    <progress id="initProgress" value="0" aria-label="Abgeschlossene Monate"></progress>
-    <div id="initStatus" role="status"></div>
-    <div id="initConflicts" class="sap-dlg-body"></div>
-    <menu>
-      <button id="initCancel">Abbrechen</button>
-      <button id="initStart" class="primary">Zeitraum einlesen</button>
-    </menu>
-  </dialog>
   <dialog id="sapBusy" class="sap-dlg" aria-labelledby="sapBusyTitle" aria-describedby="sapBusyText">
     <div class="sap-progress">
       <div>

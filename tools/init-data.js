@@ -30,7 +30,7 @@ function targetDir(dir, base = root) {
   return externalDir(path.join(parent, path.basename(dir)), base);
 }
 
-function initialize({ dir, sap, demo = false, link = false, snapshot, previousDir }, base = root) {
+function initialize({ dir, sap, demo = false, link = false }, base = root) {
   dir = targetDir(dir, base);
   const missing = !fs.existsSync(dir);
   if (missing) fs.mkdirSync(dir);
@@ -46,7 +46,8 @@ function initialize({ dir, sap, demo = false, link = false, snapshot, previousDi
   try {
     dir = validateDir(dir, base);
     if (fs.readdirSync(dir).length) {
-      if (!link || sap || snapshot) throw Error('Für neue Daten oder SAP-Einstellungen einen leeren Ordner wählen.');
+      // vorhandener YATS-Ordner (z. B. zweites Gerät): seine config.json gilt, eine Launchpad-Adresse wird ignoriert
+      if (!link) throw Error('Für neue Daten einen leeren Ordner wählen.');
       const { headers, validateSettings, validateHeader } = require('../lib/schema');
       for (const name of [...Object.keys(headers), 'config.json']) {
         const file = path.join(dir, name);
@@ -55,19 +56,13 @@ function initialize({ dir, sap, demo = false, link = false, snapshot, previousDi
         if (name === 'config.json') validateSettings(json(file));
         else validateHeader(name, fs.readFileSync(file, 'utf8'));
       }
-    } else if (snapshot) {
-      for (const [name, text] of snapshot) create(path.join(dir, name), text);
     } else {
       const settings = json(path.join(root, 'config.example.json'));
       if (sap) {
-        const allowed = Object.keys(settings.sap);
-        if (Object.keys(sap).some(k => !allowed.includes(k)) ||
-            allowed.some(k => typeof settings.sap[k] === 'string' && (typeof sap[k] !== 'string' || !sap[k].trim())) ||
-            !Object.keys(sap.kinds || {}).length || Object.entries(sap.kinds).some(([k, v]) =>
-              !/^\d{4}$/.test(k) || typeof v !== 'string' || !v.trim()))
-          throw Error('Nur SAP-Einstellungen gemäß config.example.json angeben.');
-        require('./sap-edge').config(sap = { edgeDebugPort: settings.sap.edgeDebugPort, ...sap });
-        settings.sap = { ...sap, enabled: true };
+        // nur Systemwerte aus der Launchpad-Adresse; alles Übrige aus config.example.json
+        const { origin, client, language } = sap;
+        settings.sap = { ...settings.sap, origin, client, language, enabled: true };
+        require('./sap-edge').config(settings.sap);
       }
       for (const name of tables) {
         const csv = fs.readFileSync(path.join(source, name + '.csv'), 'utf8').trimEnd().split(/\r?\n/);
@@ -75,17 +70,7 @@ function initialize({ dir, sap, demo = false, link = false, snapshot, previousDi
       }
       create(path.join(dir, 'config.json'), JSON.stringify(settings, null, 2) + '\n');
     }
-    if (link) {
-      const pointer = path.join(base, 'yats.local.json');
-      const text = JSON.stringify({ dataDir: dir }) + '\n';
-      if (snapshot && fs.existsSync(pointer)) {
-        if (resolveDir({}, undefined, base) !== previousDir)
-          throw Object.assign(Error('Datenordner geändert. YATS neu starten.'), { status: 409 });
-        const tmp = pointer + '.tmp';
-        create(tmp, text);
-        fs.renameSync(tmp, pointer);
-      } else create(pointer, text);
-    }
+    if (link) create(path.join(base, 'yats.local.json'), JSON.stringify({ dataDir: dir }) + '\n');
   } catch (err) {
     for (const file of created.reverse()) fs.unlinkSync(file);
     if (missing && !fs.readdirSync(dir).length) fs.rmdirSync(dir);

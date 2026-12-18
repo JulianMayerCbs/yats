@@ -11,9 +11,12 @@ function check(dir) {
     new vm.Script(read(file), { filename: file });
   }
   const html = read('index.html');
-  for (const id of ['fzaBalance', 'fzaPeriod', 'fzaValue', 'sapSync', 'sapHistory', 'openAnalysis',
-    'sapInit', 'initDialog', 'initDir', 'initFrom', 'initStart', 'initCancel', 'initProgress', 'initStatus']) {
+  for (const id of ['fzaBalance', 'fzaPeriod', 'fzaValue', 'sapSync', 'sapHistory', 'openAnalysis']) {
     assert.equal(html.split(`id="${id}"`).length, 2, `Genau ein Element #${id} erwartet`);
+  }
+  const setup = read('setup.html');
+  for (const id of ['setup', 'dir', 'launchpad', 'from', 'startMenu', 'desktop', 'save', 'busy', 'progress', 'cancel', 'open']) {
+    assert.equal(setup.split(`id="${id}"`).length, 2, `Genau ein Element #${id} im Startscreen erwartet`);
   }
   assert.doesNotMatch(read('auswertung.html') + read('auswertung.js'), /\bfz[av]\b/i);
   const nodes = {};
@@ -59,6 +62,6 @@ function check(dir) {
 module.exports = check;
 if (require.main === module) {
   check(path.join(__dirname, '..', 'public'));
-  require('./check-sap-sync')().then(() =>
-    console.log('UI: Syntax, Zwei-Wochen-FZA, Auswertung und SAP-Sync mit Testdaten geprüft.'));
+  require('./check-sap-sync')().then(require('./check-sap-sync').setup).then(() =>
+    console.log('UI: Syntax, Zwei-Wochen-FZA, Auswertung, SAP-Sync und Startscreen mit Testdaten geprüft.'));
 }

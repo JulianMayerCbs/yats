@@ -155,17 +155,13 @@ async function change(path, options) {
   if (r.ok) revision = r.headers.get('etag');
   return r;
 }
-const initTitle = $('sapInit').title, syncTitle = $('sapSync').title, sfTitle = $('sfSync').title;
+const syncTitle = $('sapSync').title, sfTitle = $('sfSync').title;
 function showStatus(r) {
   $('dataWarning').textContent = r.warning || '';
   document.querySelector('.main').inert = r.readOnly;
   $('sapSync').hidden = !!r.demo || r.needsInitialization;
-  $('sapInit').hidden = !!r.demo || !r.needsInitialization;
   const hint = r.readOnly ? 'Nur Lesen' : !ui.sapEnabled ? 'SAP in der externen config.json einrichten und YATS neu starten.' : '';
-  // ohne SAP-Systemwerte erfasst der Initialisierungsdialog die Launchpad-Adresse
-  $('sapInit').disabled = !!r.readOnly;
   $('sapSync').disabled = !!hint || !!$('sapBusy').open;
-  $('sapInit').title = r.readOnly ? 'Nur Lesen' : initTitle;
   $('sapSync').title = hint || syncTitle;
   $('sfSync').hidden = !!r.demo || !ui.sfEnabled;
   $('sfSync').disabled = !!r.readOnly || !!$('sapBusy').open;
@@ -1239,7 +1235,7 @@ $('next').onclick = () => goWeek(1);
 $('today').onclick = () => goWeek(0);
 
 document.addEventListener('keydown', ev => {
-  if ($('sapBusy').open || $('initDialog').open) return;
+  if ($('sapBusy').open) return;
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   if (ev.altKey && ev.key === 'ArrowLeft') { goWeek(-1); ev.preventDefault(); }
   else if (ev.altKey && ev.key === 'ArrowRight') { goWeek(1); ev.preventDefault(); }
@@ -1261,7 +1257,7 @@ document.addEventListener('keydown', ev => {
 
 let checking = false;
 async function refreshExternal() {
-  const idle = () => revision && !drag && !savePending && !saveError && !$('sapBusy').open && !$('initDialog').open &&
+  const idle = () => revision && !drag && !savePending && !saveError && !$('sapBusy').open &&
     !document.hidden && !document.activeElement?.matches('input,textarea,[contenteditable]');
   if (checking || !idle()) return;
   checking = true;
@@ -1299,113 +1295,6 @@ async function sapCall(path, body = {}) {
   if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
   return j;
 }
-// gleiche Regeln wie tools/sap-edge.js fromLaunchpad: nur https ohne Zugangsdaten, dreistelliger sap-client
-function launchpadError(value) {
-  try {
-    const url = new URL(value.trim());
-    const language = url.searchParams.get('sap-language');
-    if (url.protocol === 'https:' && !url.username && !url.password && /^\d{3}$/.test(url.searchParams.get('sap-client') || '') &&
-        (language === null || /^[A-Z]{2}$/i.test(language))) return '';
-  } catch { /* ungültig */ }
-  return 'Vollständige https-Adresse des SAP-Launchpads mit sap-client aus der Adresszeile kopieren.';
-}
-$('sapInit').onclick = () => {
-  const year = new Date().getFullYear();
-  const dir = $('initDir'), from = $('initFrom');
-  const dialog = $('initDialog'), start = $('initStart'), cancel = $('initCancel');
-  const status = $('initStatus'), progress = $('initProgress');
-  const launchpad = $('initLaunchpad'), needsSap = !ui.sapEnabled;
-  let running = false, stop = false;
-  $('initSap').hidden = !needsSap;
-  launchpad.required = needsSap;
-  launchpad.disabled = false;
-  if (needsSap) launchpad.setCustomValidity('');
-  // Vorbelegung aus einem offenen Launchpad-Tab im YATS-Edge; ohne Treffer bleibt das Feld leer
-  if (needsSap && !launchpad.value) fetch('/api/sap/launchpad').then(r => r.json())
-    .then(j => { if (j.launchpad && !launchpad.value) launchpad.value = j.launchpad; }).catch(() => {});
-  dir.value = ui.dataDir;
-  dir.readOnly = !!ui.fixedDir;
-  $('initHint').textContent = ui.fixedDir ? 'Durch YATS_DATA_DIR vorgegeben.' :
-    'Für einen Wechsel einen neuen oder leeren privaten Ordner außerhalb des Repositories wählen.';
-  from.value = `${year}-01-01`;
-  from.max = `${year}-12-31`;
-  $('initRange').textContent = `Bis einschließlich 31.12.${year} werden Buchungen, Kalender und Projekte nur gelesen. Keine Übertragung an SAP.`;
-  $('initConflicts').textContent = '';
-  status.textContent = '';
-  progress.value = 0;
-  start.hidden = cancel.disabled = dir.disabled = from.disabled = false;
-  start.textContent = 'Zeitraum einlesen';
-  cancel.textContent = 'Abbrechen';
-  cancel.onclick = () => {
-    if (!running) return dialog.close();
-    stop = true;
-    cancel.disabled = true;
-    cancel.textContent = 'Abbruch vorgemerkt …';
-  };
-  dialog.oncancel = event => {
-    if (running) { event.preventDefault(); if (!cancel.disabled) cancel.onclick(); }
-  };
-  start.onclick = async () => {
-    if (needsSap) launchpad.setCustomValidity(launchpadError(launchpad.value));
-    if (running || (needsSap && !launchpad.reportValidity()) || !dir.reportValidity() || !from.reportValidity()) return;
-    running = dir.disabled = from.disabled = launchpad.disabled = true;
-    stop = false;
-    progress.value = 0;
-    $('initConflicts').textContent = '';
-    start.hidden = true;
-    cancel.textContent = 'Nach diesem Monat abbrechen';
-    let completed = 0, success = false;
-    try {
-      status.textContent = 'Letzte Änderungen speichern …';
-      while (savePending) await new Promise(resolve => setTimeout(resolve, 100));
-      if (saveError) throw Error(saveError);
-      const step = body => sapCall('/api/sap/initialize', body);
-      let next = from.value, token;
-      progress.max = (year - Number(next.slice(0, 4))) * 12 + 13 - Number(next.slice(5, 7));
-      while (next && !stop) {
-        status.textContent = `${next.slice(5, 7)}/${next.slice(0, 4)} wird geladen (${completed + 1}/${progress.max}) …`;
-        const part = await step(token ? { token } : { dir: dir.value.trim(), from: from.value,
-          ...(needsSap && !ui.sapEnabled ? { launchpad: launchpad.value.trim() } : {}) });
-        // der Server hat die Systemwerte gespeichert und SAP aktiviert
-        if (needsSap) ui.sapEnabled = true;
-        token = part.token;
-        next = part.next;
-        progress.max = part.total;
-        progress.value = completed = part.completed;
-      }
-      if (stop) {
-        if (token) await step({ token, cancel: true });
-        status.textContent = 'Abgebrochen. Keine Daten übernommen.';
-        return;
-      }
-      cancel.disabled = true;
-      status.textContent = 'Daten lokal speichern …';
-      const result = await step({ token });
-      success = true;
-      ui.dataDir = dir.value = result.dir;
-      status.textContent = `Fertig: ${completed} ${completed === 1 ? 'Monat' : 'Monate'}, ${result.sapRows} SAP-Buchungen.`;
-      const conflicts = result.conflicts.map(c => `${c.date} (${c.status})`);
-      if (conflicts.length) $('initConflicts').textContent = `${conflicts.length} Konflikt(e) – SAP-Gegenstück fehlt, lokal erhalten: ${conflicts.join(', ')}`;
-      try {
-        await fetchEntries();
-        undoStack.length = 0;
-        state.selected = null;
-        render();
-      } catch (err) { status.textContent += ` Bitte neu laden: ${err.message}`; }
-    } catch (err) {
-      status.textContent = `Nach ${completed} Monaten gestoppt: ${err.message}`;
-    } finally {
-      running = cancel.disabled = false;
-      if (!success && !saveError && !$('sapInit').disabled) {
-        dir.disabled = from.disabled = launchpad.disabled = false;
-        start.textContent = 'Zeitraum erneut einlesen';
-        start.hidden = false;
-      }
-      cancel.textContent = 'Schließen';
-    }
-  };
-  dialog.showModal();
-};
 const sapD = d => d.slice(8, 10) + '.' + d.slice(5, 7) + '.';
 function sapSyncText(s) {
   const t = { newSap: 0, deleted: 0, matched: 0 };
@@ -1455,7 +1344,7 @@ function busyRun(title, steps) {
     },
     close() {
       busy.close();
-      $('sapSync').disabled = !!$('sapInit').disabled;
+      $('sapSync').disabled = !!document.querySelector('.main').inert || !ui.sapEnabled;
       $('sfSync').disabled = !!document.querySelector('.main').inert;
     },
   };

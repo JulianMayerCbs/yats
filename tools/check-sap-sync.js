@@ -30,7 +30,6 @@ async function checkSync() {
   nodes.sapDelta = { replaceChildren: noop };
   run('render = fetchEntries = toast = () => {}');
   run('ui.sapEnabled = true; showStatus({ needsInitialization: false })');
-  assert.equal(nodes.sapInit.hidden, true);
   assert.equal(nodes.sapSync.hidden, false);
   assert.equal(nodes.sfSync.hidden, true);
   run('ui.sfEnabled = true; showStatus({ needsInitialization: false })');
@@ -100,73 +99,128 @@ async function checkSync() {
   await nodes.sfSync.onclick();
   assert.equal(nodes.sapBusy.open, false);
   assert.equal(message, 'Rollstunden nicht abgeglichen: Keine Sitzung');
-  run('state.entries = []; ui.sfEnabled = false; render = fetchEntries = toast = () => {}');
-  context.fetch = () => new Promise(noop);
-  run('state.weekStart = new Date(2024, 11, 30)');
-  const year = new Date().getFullYear();
-  run(`ui.dataDir = 'Test'; $('initDialog').showModal = () => {};
-    $('initDir').reportValidity = $('initFrom').reportValidity = () => true`);
-  for (const mode of ['cancel', 'error', 'success']) {
-    run('showStatus({ needsInitialization: true }); fetchEntries = () => showStatus({ needsInitialization: false })');
-    assert.equal(nodes.sapInit.hidden, false);
-    assert.equal(nodes.sapSync.hidden, true);
-    const calls = [];
-    run('fn => sapCall = fn')(async (url, body) => {
-      assert.equal(url, '/api/sap/initialize');
-      calls.push({ ...body });
-      const n = calls.length;
-      if (body.cancel) return { cancelled: true };
-      if (n === 2 && mode === 'cancel') nodes.initCancel.onclick();
-      if (n === 2 && mode === 'error') throw Error('Testfehler');
-      if (n === 14) return { dir: 'Neu', sapRows: 1, conflicts: [] };
-      return { token: String(n), completed: n, total: 13,
-        next: n < 13 ? `${year}-${String(n).padStart(2, '0')}-01` : undefined };
-    });
-    nodes.sapInit.onclick();
-    assert.equal(nodes.initDir.value, 'Test');
-    assert.equal(nodes.initFrom.value, `${year}-01-01`);
-    assert.equal(nodes.initFrom.max, `${year}-12-31`);
-    nodes.initFrom.value = `${year - 1}-12-18`;
-    nodes.initDir.value = 'Neu';
-    await nodes.initStart.onclick();
-    assert.deepEqual(calls[0], { dir: 'Neu', from: `${year - 1}-12-18` });
-    if (mode === 'cancel') assert.deepEqual(calls[2], { token: '2', cancel: true });
-    assert.equal(calls.length, mode === 'success' ? 14 : mode === 'cancel' ? 3 : 2);
-    assert.equal(nodes.initProgress.value, mode === 'success' ? 13 : mode === 'cancel' ? 2 : 1);
-    assert.equal(nodes.sapInit.hidden, mode === 'success');
-    assert.equal(nodes.sapSync.hidden, mode !== 'success');
-    assert.equal(nodes.initStart.hidden, mode === 'success');
-    assert.match(nodes.initStatus.textContent, mode === 'success' ? /Fertig/ : mode === 'cancel' ? /Abgebrochen/ : /Testfehler/);
-  }
-  // ohne SAP-Systemwerte: Launchpad-Adresse vorbelegen, streng prüfen und nur im ersten Schritt senden
-  run('ui.sapEnabled = false; showStatus({ needsInitialization: true })');
-  assert.equal(nodes.sapInit.disabled, false);
-  let validity = '';
-  Object.assign(nodes.initLaunchpad, { value: '', setCustomValidity: m => { validity = m; }, reportValidity: () => !validity });
-  const tab = `https://sap.example.com/sap/bc/ui2/flp?${CLIENT}100#Shell-home`;
-  context.fetch = async url => { assert.equal(url, '/api/sap/launchpad'); return { json: async () => ({ launchpad: tab }) }; };
-  const calls = [];
-  run('fn => sapCall = fn')(async (url, body) => {
-    calls.push({ ...body });
-    return body.token ? { dir: 'Neu', sapRows: 0, conflicts: [] } : { token: 't', completed: 1, total: 1 };
-  });
-  nodes.sapInit.onclick();
-  assert.equal(nodes.initSap.hidden, false);
-  assert.equal(nodes.initLaunchpad.required, true);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(nodes.initLaunchpad.value, tab);
-  for (const invalid of [`http://sap.example.com/?${CLIENT}100`, 'https://sap.example.com/sap/bc/ui2/flp', `https://u:p@sap.example.com/?${CLIENT}100`]) {
-    nodes.initLaunchpad.value = invalid;
-    await nodes.initStart.onclick();
-    assert.equal(calls.length, 0, invalid);
-    assert.match(validity, /https/);
-  }
-  nodes.initLaunchpad.value = tab;
-  await nodes.initStart.onclick();
-  assert.equal(calls[0].launchpad, tab);
-  assert.equal(calls[1].launchpad, undefined);
-  assert.equal(run('ui.sapEnabled'), true);
+  // Erstinitialisierung gibt es nur noch auf dem Startscreen (setup.js)
+  assert.doesNotMatch(read('index.html') + read('app.js'), /sapInit|initDialog|\/api\/sap\/initialize/);
 }
 
+// Startscreen: Ordner, Launchpad-Adresse (Vorbelegung, strenge Prüfung), Startdatum, Verknüpfungen und direkt danach die
+// Initialisierung mit Busy-Anzeige. Ein neuer Versuch legt Ordner und Konfiguration nicht noch einmal an.
+async function checkSetup() {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'setup.js'), 'utf8');
+  const year = new Date().getFullYear();
+  const tab = `https://sap.example.com/sap/bc/ui2/flp?${CLIENT}100#Shell-home`;
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  async function page(server) {
+    const nodes = {}, calls = [];
+    const node = id => nodes[id] ??= { id, value: '', hidden: false, checked: true, validity: '',
+      setCustomValidity(m) { this.validity = m; }, reportValidity() { return !this.validity && (this.id !== 'dir' || !!this.value); },
+      focus() {} };
+    const context = vm.createContext({ document: { getElementById: node }, window: { addEventListener: (_, fn) => { context.focusHandler = fn; } },
+      URL, location: { replace: url => { context.opened = url; } },
+      fetch: async (url, options) => {
+        const body = options && JSON.parse(options.body);
+        calls.push({ url, body });
+        assert.equal(options?.headers['X-YATS'] ?? 'setup', 'setup');
+        try { return { ok: true, json: async () => server(url, body) }; }
+        catch (err) { return { ok: false, json: async () => ({ error: err.message }) }; }
+      } });
+    for (const id of ['setup', 'dir', 'dirText', 'choose', 'launchpad', 'fromBox', 'from', 'range', 'startMenu', 'desktop',
+      'save', 'busy', 'progress', 'message', 'conflicts', 'cancel', 'open']) node(id);
+    vm.runInContext(source, context, { filename: 'setup.js' });
+    for (let i = 0; i < 10; i++) await tick();
+    const submit = async () => { await nodes.setup.onsubmit({ preventDefault() {} }); };
+    return { nodes, calls, submit, context };
+  }
+  const steps = (mode, n) => {
+    if (n === 2 && mode === 'error') throw Error(    'Keine SAP-Sitzung – bitte anmelden.');
+        if (n === 14) return { done: true, sapRows: 3, conflicts: [], shortcuts: ['Startmenü'], hint: 'Zum Anheften: Startmenü → YATS' };
+    return { token: String(n), completed: n, total: 13, next: n < 13 ? `${year}-${String(n + 1).padStart(2, '0')}-01` : undefined };
+  };
+
+  // Erst Fehler (fehlende Anmeldung), dann neuer Versuch ohne zweite Einrichtung
+  let configured = false, mode = 'error', n = 0;
+  const { nodes, calls, submit, context } = await page((url, body) => {
+    if (url === '/api/setup' && !body) return configured ? { dir: 'C:\\Neu', fixed: true, configured: true, launchpad: tab }
+      : { dir: 'C:\\Vorschlag', fixed: false, configured: false, launchpad: '' };
+    if (url === '/api/setup/launchpad') return { launchpad: tab };
+    if (url === '/api/setup') { configured = true; return { ok: true, initialize: true }; }
+    assert.equal(url, '/api/sap/initialize');
+    if (body.cancel) return { cancelled: true };
+    if (mode === 'cancel' && n === 0) nodes.cancel.onclick();
+    return steps(mode, ++n);
+  });
+  assert.equal(nodes.dir.value, 'C:\\Vorschlag');
+  assert.equal(nodes.launchpad.value, tab);
+  assert.equal(nodes.fromBox.hidden, false);
+  assert.equal(nodes.from.value, `${year}-01-01`);
+  assert.equal(nodes.from.max, `${year}-12-31`);
+  assert.equal(nodes.save.disabled, false);
+  for (const invalid of [`http://sap.example.com/?${CLIENT}100`, 'https://sap.example.com/sap/bc/ui2/flp', `https://u:p@sap.example.com/?${CLIENT}100`]) {
+    nodes.launchpad.value = invalid;
+    nodes.launchpad.oninput();
+    await submit();
+    assert.equal(calls.filter(c => c.body).length, 0, invalid);
+    assert.match(nodes.launchpad.validity, /https/);
+  }
+  nodes.launchpad.value = tab;
+  nodes.launchpad.oninput();
+  nodes.desktop.checked = false;
+  nodes.from.value = `${year - 1}-12-01`;
+  await submit();
+  const posts = () => calls.filter(c => c.body);
+  assert.deepEqual(posts()[0], { url: '/api/setup', body: { dir: 'C:\\Vorschlag', launchpad: tab, startMenu: true, desktop: false } });
+  assert.deepEqual(posts()[1].body, { from: `${year - 1}-12-01`, startMenu: true, desktop: false });
+  assert.match(nodes.message.textContent, /Keine SAP-Sitzung/);
+  assert.equal(nodes.busy.hidden, true);
+  assert.equal(nodes.setup.hidden, false);
+  assert.equal(nodes.dir.readOnly && nodes.launchpad.readOnly && nodes.choose.hidden, true);
+  assert.equal(nodes.save.textContent, 'Initialisierung erneut starten');
+  // Abbruch nach einem Monat: Server verwirft den Lauf, keine Daten
+  mode = 'cancel'; n = 0;
+  await submit();
+  assert.deepEqual(posts().at(-1).body, { token: '1', cancel: true });
+  assert.match(nodes.message.textContent, /Abgebrochen/);
+  mode = 'success'; n = 0;
+  const before = posts().length;
+  const running = submit();
+  assert.equal(nodes.busy.hidden, false);
+  assert.equal(nodes.setup.inert, true);
+  await running;
+  assert.equal(posts().filter(c => c.url === '/api/setup').length, 1);
+  assert.equal(posts().length - before, 14);
+  assert.equal(nodes.progress.value, 13);
+  assert.match(nodes.message.textContent, /Fertig: 13 Monate, 3 SAP-Buchungen\. Verknüpfung angelegt: Startmenü\. Zum Anheften/);
+  assert.equal(nodes.setup.hidden && nodes.busy.hidden, true);
+  assert.equal(nodes.open.hidden, false);
+  nodes.open.onclick();
+  assert.equal(context.opened, '/');
+
+  // ohne Launchpad-Adresse: ohne SAP einrichten, keine Initialisierung
+  const plain = await page((url, body) => {
+    if (url === '/api/setup' && !body) return { dir: 'C:\\Vorschlag', fixed: false, configured: false, launchpad: '' };
+    if (url === '/api/setup/launchpad') return { launchpad: null };
+    assert.equal(url, '/api/setup');
+    return { ok: true, shortcuts: [], hint: 'x' };
+  });
+  assert.equal(plain.nodes.launchpad.value, '');
+  assert.equal(plain.nodes.fromBox.hidden, true);
+  await plain.submit();
+  assert.deepEqual(plain.calls.filter(c => c.body).map(c => c.url), ['/api/setup']);
+  assert.equal(plain.nodes.message.textContent, 'Einrichtung gespeichert.');
+
+  // später erneut gestartet: Ordner und Adresse fest, nur noch die Initialisierung
+  const later = await page((url, body) => {
+    if (url === '/api/setup' && !body) return { dir: 'C:\\Neu', fixed: true, configured: true, launchpad: tab };
+    assert.notEqual(url, '/api/setup/launchpad');
+    return steps('success', body.token ? 14 : 13);
+  });
+  assert.equal(later.nodes.launchpad.readOnly, true);
+  assert.equal(later.nodes.save.textContent, 'Initialisierung starten');
+  await later.submit();
+  assert.deepEqual(later.calls.filter(c => c.body).map(c => c.url), ['/api/sap/initialize', '/api/sap/initialize']);
+  assert.equal(later.nodes.open.hidden, false);
+}
+checkSync.setup = checkSetup;
+
 module.exports = checkSync;
-if (require.main === module) checkSync().then(() => console.log('SAP-Sync mit Testdaten geprüft.'));
+if (require.main === module) checkSync().then(checkSetup).then(() => console.log('SAP-Sync und Startscreen mit Testdaten geprüft.'));

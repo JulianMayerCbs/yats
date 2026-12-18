@@ -39,12 +39,12 @@ button.icon { font-size: 18px; line-height: 1; padding: 2px 10px; }
   background: var(--panel); border-bottom: 1px solid var(--border);
 }
 .week-label { font-weight: 600; min-width: 230px; text-align: center; }
-.bar:has(#sapInit:not([hidden]), #sapSync:not([hidden]), #sfSync:not([hidden])) { flex-wrap: wrap; }
-#initDialog { max-width: 500px; }
-#initDialog label { display: block; margin-top: 12px; font-weight: 600; }
-#initDialog input { width: 100%; margin: 4px 0; padding: 7px; border: 1px solid var(--border-strong); border-radius: 6px; }
-#initProgress { width: 100%; accent-color: var(--accent); }
-#initConflicts { max-height: 24vh; margin-top: 8px; }
+.bar:has(#sapSync:not([hidden]), #sfSync:not([hidden])) { flex-wrap: wrap; }
+.setup .sap-progress { margin: 16px 0 4px; }
+.setup .sap-progress > div { flex: 1; }
+.setup .sap-progress h2 { margin: 0 0 6px; }
+.setup progress { width: 100%; accent-color: var(--accent); }
+.setup #conflicts { max-height: 24vh; }
 .tree .node.historical { color: var(--muted); cursor: default; opacity: .7; }
 
 .main { flex: 1; display: grid; grid-template-columns: var(--side-w, 300px) minmax(0, 1fr); min-height: 0; }
@@ -284,7 +284,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .bar .back { font-weight: 500; }
 
 /* --- Knopf „SAP-Sync“ und sein Dialog --- */
-#sapSync:disabled, #sapInit:disabled, #sfSync:disabled { opacity: .7; cursor: not-allowed; }
+#sapSync:disabled, #sfSync:disabled { opacity: .7; cursor: not-allowed; }
 #sapBusy { max-width: 380px; padding: 22px; box-shadow: 0 12px 40px #0002; }
 .sap-progress { display: flex; align-items: center; gap: 16px; }
 .sap-progress::before {

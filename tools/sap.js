@@ -67,14 +67,15 @@ async function refreshProjects() {
   return { count: rows.length, changed: true };
 }
 
-async function* initializeRange(from, dir) {
+async function* initializeRange(from) {
   const to = `${new Date().getFullYear()}-12-31`;
   if (!Number.isFinite(parseDay(from)) || from < '1000-01-01' || from > to)
     throw Object.assign(Error('Gültiges Startdatum bis Ende des aktuellen Jahres angeben.'), { status: 400 });
   const months = api.months(from, to);
   const dates = activeMonths();
   const rows = [], calendar = [], historical = [];
-  await edge.connect();
+  // Edge-/Anmeldefehler unverändert melden (z. B. „Keine SAP-Sitzung …“), nicht als unvollständige SAP-Daten
+  try { await edge.connect(); } catch (err) { throw Object.assign(err, { status: err.status || 503 }); }
   api.begin();
   const active = await api.projectRows(dates);
   for (const [index, [a, b]] of months.entries()) {
@@ -90,7 +91,7 @@ async function* initializeRange(from, dir) {
   }
   const cal = require('../lib/calendar');
   try {
-    return data.applyImport(dir, () => {
+    return data.applyImport(() => {
       data.write('projekte.csv', api.projectCsv(active, data.read('projekte.csv'), historical));
       const result = store.syncSap(from, to, rows, { protectOpen: true });
       return { ...result, calendar: cal.merge(calendar) };

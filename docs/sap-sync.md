@@ -7,8 +7,8 @@ eigenen Rechner verwenden.
 
 `start.cmd` öffnet YATS immer im separaten Edge-Profil unter `%LOCALAPPDATA%\yats\sap-edge`, nie im
 normalen Edge-Profil. Schon die Einrichtung startet es mit dem Standard-DevTools-Port aus
-`config.example.json` (nur `127.0.0.1`); fehlt `edgeDebugPort` in der eingefügten SAP-Vorlage, übernimmt
-die Einrichtung diesen Port. So läuft „SAP initialisieren“ danach im selben Fenster ohne Neustart.
+`config.example.json` (nur `127.0.0.1`), derselbe Port, den die Einrichtung in `config.json` schreibt.
+So läuft die Initialisierung vom Startscreen im selben Fenster ohne Neustart.
 Bei aktivem SAP öffnet `start.cmd` zusätzlich das SAP-Launchpad. Läuft das YATS-Edge ohne den
 konfigurierten Port (z. B. aus einer älteren Version), meldet YATS das: alle YATS-Edge-Fenster schließen,
 YATS mit `start.cmd` erneut öffnen und es noch einmal versuchen. Am Launchpad meldet man sich
@@ -21,8 +21,8 @@ Der Ausknopf schlie?t bei aktivem SAP auch dieses Edge.
 
 ## Konfiguration
 
-Im **externen** `config.json` unter `sap`. `origin`, `client` und `language` übernimmt
-**SAP initialisieren …** aus der eingegebenen SAP-Launchpad-Adresse (nur `https`, mit `sap-client`)
+Im **externen** `config.json` unter `sap`. `origin`, `client` und `language` übernimmt der
+Startscreen aus der eingegebenen SAP-Launchpad-Adresse (nur `https`, mit `sap-client`)
 und setzt dabei `enabled` auf `true`; die übrigen Werte stammen aus `config.example.json`:
 
 | Schl?ssel | Bedeutung |
@@ -40,13 +40,14 @@ Beispielwerte ohne echtes System: `config.example.json`. Nach ?nderungen am `con
 
 ## Ablauf
 
-Ohne Buchungen und Projekte zeigt YATS **SAP initialisieren …**, sonst nur **SAP-Sync**.
-Im Dialog den absoluten Datenordner und das Startdatum (Standard: 1. Januar des
-aktuellen Jahres) prüfen. Die Initialisierung liest ab dem gewählten Tag bis zum
+Die Erstinitialisierung läuft nur auf dem Startscreen von `start.cmd`, direkt nach der Einrichtung
+und nur solange weder Buchungen noch Projekte vorhanden sind (`/api/sap/initialize` lehnt sonst ab).
+In der App gibt es danach nur **SAP-Sync**. Die Initialisierung liest ab dem gewählten Startdatum
+(Standard: 1. Januar des aktuellen Jahres) bis zum
 31. Dezember des aktuellen Jahres in einzelnen Monatsabschnitten, ohne Übertragung.
 Der Fortschritt zählt gelesene Monate. Bis zum abschließenden Speichern liegen die
-Ergebnisse nur im Arbeitsspeicher. Bei Abbruch oder unvollständigem SAP-Kalender
-bleibt der bisherige Stand erhalten. „Zeitraum erneut einlesen“ beginnt von vorn.
+Ergebnisse nur im Arbeitsspeicher. Bei Abbruch, fehlender Anmeldung oder unvollständigem
+SAP-Kalender bleibt der bisherige Stand erhalten. „Initialisierung erneut starten“ beginnt von vorn.
 Die letzte Spalte `Buchbar` in `projekte.csv` zeigt, ob das Ziel im aktuellen oder folgenden
 Monat vorkommt. Ältere Dateien ohne diese Spalte bleiben lesbar. Details zum
 [ersten Start](../README.md#erster-start--sap-initialisieren).

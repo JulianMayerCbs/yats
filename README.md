@@ -8,48 +8,45 @@ ist nur bis Mittwoch bebucht. Alle Buchungen sind lokal und enthalten keine SAP-
 
 ## Erster Start / SAP initialisieren
 
+Der Startscreen von `start.cmd` erfasst alles in einem Durchgang; in der App selbst gibt es
+danach weder Initialisierung noch Ordnerwechsel, nur noch **SAP-Sync** für das sichtbare Zwei-Wochen-Fenster.
+
 1. Unter Windows mit Node.js 24 `start.cmd` öffnen. Findet YATS noch keinen Datenordner,
-   schlägt der Assistent den Ordner aus `yats.json` im passenden OneDrive vor, sonst
+   schlägt der Startscreen den Ordner aus `yats.json` im passenden OneDrive vor, sonst
    `Zeiterfassung` im Benutzerverzeichnis. Einen privaten, leeren Ordner außerhalb des
    Checkouts auswählen oder den absoluten Pfad eingeben. Der letzte Unterordner darf
-   fehlen. Einen vollständigen YATS-Ordner ohne neue SAP-Einstellungen verknüpfen.
+   fehlen. Einen vollständigen YATS-Ordner nur verknüpfen (ohne Launchpad-Adresse).
    Bei einem fehlerhaften expliziten Pfad diesen zuerst korrigieren.
-2. Unter **Verknüpfung** sind „Verknüpfung im Startmenü“ und „Verknüpfung auf dem Desktop“
-   vorausgewählt. YATS legt danach den Eintrag „YATS“ mit derselben Logik wie
+2. **SAP-Launchpad-Adresse** (optional): vorher im YATS-Edge am SAP-Launchpad anmelden. Ist dort
+   ein Launchpad-Tab offen, ist das Feld vorbelegt; sonst die Adresse aus der Adresszeile kopieren
+   (nur `https`, mit `sap-client`, z. B. `https://<SAP-Host>/sap/bc/ui2/flp?sap-client=…&sap-language=DE`).
+   Keine Zugangsdaten eingeben. Mit Adresse erscheint das **Startdatum** (Vorgabe: 1. Januar des
+   aktuellen Jahres); gelesen wird ab diesem Tag bis einschließlich 31. Dezember des aktuellen Jahres.
+3. Unter **Verknüpfung** sind „Verknüpfung im Startmenü“ und „Verknüpfung auf dem Desktop“
+   vorausgewählt. YATS legt am Ende den Eintrag „YATS“ mit derselben Logik wie
    `install-shortcut.ps1` an; ein Fehler dabei ist nur ein Hinweis. Die Taskleiste lässt sich
    unter Windows nicht automatisch anheften: Startmenü → YATS → Rechtsklick → An Taskleiste anheften.
-3. Speichern legt fünf leere CSV-Dateien und `config.json` aus den Vorgaben von
-   `config.example.json` nur im leeren Ordner an; SAP bleibt dabei aus, Systemwerte fragt
-   die Einrichtung nicht ab. Die ignorierte `yats.local.json` enthält nur den Pfad, sofern
-   nicht bereits vorgegeben. „YATS öffnen“ zeigt den Kalender. Solange **weder Buchungen noch Projekte**
-   vorhanden sind, zeigt YATS nur **SAP initialisieren …**. Im Lesemodus ist die Aktion deaktiviert.
-4. **SAP initialisieren …** wählen. Fehlen noch die SAP-Systemwerte, verlangt der Dialog die
-   **SAP-Launchpad-Adresse**: im YATS-Edge am Launchpad anmelden und die Adresse aus der
-   Adresszeile kopieren (nur `https`, mit `sap-client`, z. B.
-   `https://<SAP-Host>/sap/bc/ui2/flp?sap-client=…&sap-language=DE`). Ist dort schon ein
-   Launchpad-Tab offen, ist das Feld vorbelegt. Ursprung, Mandant und Sprache (Vorgabe aus
-   `config.example.json`) speichert YATS beim Start des Laufs in die `config.json` des
-   Datenordners und aktiviert SAP; die übrigen Werte bleiben die Vorgaben. Keine Zugangsdaten eingeben.
-   Den vorgeschlagenen Datenordner prüfen und das
-   Startdatum festlegen (Vorgabe: 1. Januar des aktuellen Jahres). „Zeitraum einlesen“
-   liest ab diesem Tag bis einschließlich 31. Dezember des aktuellen Jahres, auch über
-   mehrere Jahre. Die angezeigte Kalenderwoche spielt keine Rolle.
-   Bei Bedarf im SAP-Launchpad anmelden. Anders als **SAP-Sync** liest der Lauf nur aus SAP
-   und überträgt nichts. Sobald Buchungen oder Projekte vorliegen, erscheint nach dem Lauf
-   ohne Neustart nur **SAP-Sync**. Das gilt auch beim Öffnen eines befüllten Ordners.
+4. **Einrichten** legt fünf leere CSV-Dateien und `config.json` aus den Vorgaben von
+   `config.example.json` nur im leeren Ordner an. Ursprung, Mandant und Sprache (Vorgabe aus
+   `config.example.json`) kommen aus der Launchpad-Adresse; SAP ist damit aktiv. Die ignorierte
+   `yats.local.json` enthält nur den Pfad, sofern nicht bereits vorgegeben. Mit Adresse startet
+   direkt danach die Initialisierung mit Fortschrittsanzeige: sie liest Buchungen, Sollzeiten,
+   Feiertage und Projekte monatsweise, überträgt nichts an SAP und speichert erst nach dem letzten
+   Monat. Danach folgen die Verknüpfungen und „YATS öffnen“. Ohne Adresse richtet YATS ohne SAP ein.
 
-Zum Ordnerwechsel im Dialog einen neuen oder leeren Ordner angeben. Erst nach vollständigem
-Einlesen übernimmt YATS die lokalen Einstellungen und Tabellen dorthin und aktualisiert
-`yats.local.json`. Der alte Ordner bleibt erhalten. Ein per `YATS_DATA_DIR` erzwungener
-Pfad ist fest; zum Wechsel die Variable ändern oder entfernen und YATS neu starten.
+Schlägt die Initialisierung fehl (z. B. ohne SAP-Anmeldung) oder wird sie abgebrochen, zeigt der
+Startscreen die Meldung; es bleiben keine Teildaten. Ordner und `config.json` bestehen schon,
+„Initialisierung erneut starten“ wiederholt nur den Leselauf. Wird YATS vorher geschlossen, zeigt
+`start.cmd` den Startscreen mit festem Ordner und fester Adresse erneut, solange SAP eingerichtet,
+aber noch keine Buchungen und Projekte vorhanden sind. Nach erfolgreicher Initialisierung läuft
+sie nie wieder. Ein per `YATS_DATA_DIR` erzwungener Pfad ist fest; für einen anderen Ordner die
+Variable bzw. `yats.local.json` ändern und YATS neu starten.
 
-YATS liest Buchungen, Sollzeiten, Feiertage und Projekte monatsweise. Ziele aus dem aktuellen
-oder folgenden Monat sind buchbar; frühere Ziele bleiben grau sichtbar. SAP entscheidet
-endgültig. Offene Vormerkungen bleiben erhalten. Fehlende SAP-Gegenstücke vor dem nächsten
-normalen Sync prüfen. „Nach diesem Monat abbrechen“ verwirft den gesamten Leselauf.
-Bei Abbruch oder Lesefehlern ggf. erneut anmelden und „Zeitraum erneut einlesen“ wählen.
-Erst nach dem letzten Monat speichert YATS die Tabellen; bei einem Schreibfehler versucht
-es, schon ersetzte Dateien zurückzusetzen. Das schützt nicht vor einem Systemabsturz.
+Ziele aus dem aktuellen oder folgenden Monat sind buchbar; frühere Ziele bleiben grau sichtbar.
+SAP entscheidet endgültig. Offene Vormerkungen bleiben erhalten. Fehlende SAP-Gegenstücke vor
+dem nächsten normalen Sync prüfen. „Nach diesem Monat abbrechen“ verwirft den gesamten Leselauf.
+Bei einem Schreibfehler versucht YATS, schon ersetzte Dateien zurückzusetzen. Das schützt nicht
+vor einem Systemabsturz.
 
 ## Windows manuell einrichten
 

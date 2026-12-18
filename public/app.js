@@ -1398,7 +1398,7 @@ function sapOutcome(run, sent) {
   return `${confirmed} Zeile(n) übertragen und abgeglichen.`;
 }
 $('sapBusy').addEventListener('cancel', ev => ev.preventDefault());
-// Gemeinsame Busy-Anzeige für SAP-Sync und Rollstunden aus SuccessFactors. Solange sie offen ist, sind beide Knöpfe
+// Gemeinsame Busy-Anzeige für SAP-Sync und Rollstunden-Sync. Solange sie offen ist, sind beide Knöpfe
 // gesperrt und refreshExternal pausiert.
 function busyRun(title, steps) {
   const busy = $('sapBusy');
@@ -1498,7 +1498,7 @@ function rollOpenDays() {
 }
 $('sfSync').onclick = async () => {
   if ($('sfSync').disabled) return;
-  const busy = busyRun('Rollstunden aus SuccessFactors', ['Lesen und prüfen', 'Anzeigen']);
+  const busy = busyRun('Rollstunden-Sync', ['Lesen und prüfen', 'Anzeigen']);
   let message;
   try {
     if (savePending) busy.step(0, 'Letzte Änderung wird gespeichert …');

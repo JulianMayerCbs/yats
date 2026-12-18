@@ -65,7 +65,7 @@ async function checkSync() {
     assert.equal(nodes.sapSync.disabled, false);
     if (mode === 'timeout') assert.match(saved.message, /unklar/);
   }
-  // Rollstunden aus SuccessFactors: dieselbe Busy-Anzeige, beide Knöpfe gesperrt, refreshExternal pausiert
+  // Rollstunden-Sync: dieselbe Busy-Anzeige, beide Knöpfe gesperrt, refreshExternal pausiert
   run('ui.sfEnabled = true; showStatus({ needsInitialization: false })');
   let release, fetches = 0, message;
   run('fn => toast = fn')(text => { message = text; });
@@ -77,7 +77,7 @@ async function checkSync() {
   run('revision = \'"x"\'');
   const pending = nodes.sfSync.onclick();
   assert.equal(nodes.sapBusy.open, true);
-  assert.equal(nodes.sapBusyTitle.textContent, 'Rollstunden aus SuccessFactors');
+  assert.equal(nodes.sapBusyTitle.textContent, 'Rollstunden-Sync');
   assert.match(nodes.sapBusySteps.innerHTML, /<li>Lesen und prüfen<\/li><li>Anzeigen<\/li>/);
   await run('refreshExternal()');
   assert.equal(fetches, 0);

@@ -52,9 +52,9 @@ Bei unklarer Antwort zuerst den tats?chlichen Stand pr?fen, nie blind erneut sen
 Die lokale Sendesperre in `%LOCALAPPDATA%\yats\sap-sent.json` nicht manuell zur?cksetzen.
 Der Verlauf neuer UI-L?ufe liegt im externen `sap-log.json`, nicht im Browser.
 
-## Rollstunden aus SuccessFactors
+## Rollstunden-Sync (SuccessFactors)
 
-Optional liest der Knopf **⟳ Rollstunden aus SuccessFactors** das Zeitkonto der genehmigten Rollstunden
+Optional liest der Knopf **⟳ Rollstunden-Sync** das Zeitkonto der genehmigten Rollstunden
 (Wochenend- und Feiertagsarbeit, im HR-Tool als Urlaubsanspruch eingetragen) mit allen Kontobuchungen
 und dem aktuellen Saldo direkt aus SAP SuccessFactors – dieselben Daten wie
 „Time Information“ → Reiter **Time Accounts**. In SuccessFactors wird nichts geändert (nur `GET`).

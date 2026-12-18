@@ -7,7 +7,7 @@
 // Abgleich: alle aus SuccessFactors stammenden Zeilen (mit SaldoNach) werden durch den aktuellen Stand ersetzt;
 // Altzeilen ohne SaldoNach (Roll-Stunden-Tool) bleiben. Erst prüfen, dann atomar schreiben – sonst bleibt die Datei.
 //
-// node tools/sf-rollstunden.js          Abgleich (wie der Knopf „Rollstunden aus SuccessFactors“)
+// node tools/sf-rollstunden.js          Abgleich (wie der Knopf „Rollstunden-Sync“)
 // node tools/sf-rollstunden.js --check  nur lesen und prüfen, nichts schreiben (gibt nur Anzahl und Prüfergebnis aus)
 'use strict';
 const edge = require('./sap-edge');

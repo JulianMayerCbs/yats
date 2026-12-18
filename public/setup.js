@@ -70,6 +70,8 @@ const edited = {};
 function update() {
   $('fromBox').hidden = !withSap();
   $('save').textContent = state.configured ? 'Initialisierung starten' : withSap() ? 'Einrichten und initialisieren' : 'Einrichten';
+  $('readyText').hidden = !withSap();
+  $('readyText').textContent = `Erst in den geöffneten Tabs anmelden (SAP-Launchpad und gegebenenfalls SuccessFactors), dann „${$('save').textContent}“.`;
 }
 // Vorbelegung aus offenen Tabs im YATS-Edge; überschreibt die Vorgabe, nie eine eigene Eingabe. Kein Treffer ändert nichts.
 async function prefill() {
@@ -107,6 +109,19 @@ request('/api/setup').then(next => {
 }).catch(err => { $('message').textContent = err.message; });
 $('launchpad').oninput = () => { edited.launchpad = true; $('launchpad').setCustomValidity(''); showChoices([]); update(); };
 $('successFactors').oninput = () => { edited.successFactors = true; $('successFactors').setCustomValidity(''); };
+// Adresse aus dem Feld als neuen Tab im YATS-Edge öffnen, damit die Anmeldung dort entsteht, wo YATS sie liest
+async function openTab(kind, field, check, name) {
+  const input = $(field);
+  const address = input.value.trim();
+  input.setCustomValidity(address ? check(address) : 'Zuerst eine Adresse eintragen.');
+  if (!input.reportValidity()) return;
+  try {
+    await request('/api/setup/open', { kind, address });
+    $('message').textContent = `${name} in einem neuen Tab im YATS-Edge geöffnet. Dort anmelden und danach hier weitermachen.`;
+  } catch (err) { $('message').textContent = err.message; }
+}
+$('openLaunchpad').onclick = () => openTab('launchpad', 'launchpad', launchpadError, 'SAP-Launchpad');
+$('openSf').onclick = () => openTab('successFactors', 'successFactors', sfError, 'SuccessFactors');
 window.addEventListener('focus', prefill);
 $('choose').onclick = async () => {
   $('choose').disabled = $('save').disabled = true;

@@ -142,7 +142,7 @@ const server = http.createServer(async (req, res) => {
     // Vorbelegung: offener SuccessFactors-Tab mit company=… im YATS-Edge, sonst null
     if (route === 'GET /api/setup/successfactors')
       return send(startScreen() ? 200 : 404, { address: startScreen() && !data?.sfEnabled ? await require('./tools/sap-edge').findSuccessFactors() : null });
-    if (setup && !['GET /', 'GET /setup.js', 'GET /style.css', 'POST /api/setup', 'POST /api/setup/folder'].includes(route))
+    if (setup && !['GET /', 'GET /setup.js', 'GET /style.css', 'POST /api/setup', 'POST /api/setup/folder', 'POST /api/setup/open'].includes(route))
       return send(404, { error: 'Zuerst YATS einrichten.' });
     if (req.method === 'GET') {
       if (url.pathname.startsWith('/api/')) {
@@ -175,6 +175,14 @@ const server = http.createServer(async (req, res) => {
       if (text.length > 5e6) return send(413, { error: 'Eingabe zu groß.' });
     }
     const fromSetup = req.headers.origin === `http://${req.headers.host}` && req.headers['x-yats'] === 'setup';
+    // Startscreen: Launchpad bzw. SuccessFactors zum Anmelden als neuen Tab im YATS-Edge öffnen (nur geprüfte https-Adressen)
+    if (route === 'POST /api/setup/open') {
+      if (!fromSetup) return send(403, { error: 'Nur lokal in YATS.' });
+      if (!startScreen()) return send(409, { error: 'Bereits eingerichtet.' });
+      const { kind, address } = JSON.parse(text);
+      await require('./tools/sap-edge').openTab(kind, address);
+      return send(200, { ok: true });
+    }
     // Erstinitialisierung nur vom Startscreen und nur einmal: danach gilt nur noch der SAP-Sync
     if (route === 'POST /api/sap/initialize') {
       if (!fromSetup) return send(403, { error: 'Nur lokal in YATS.' });

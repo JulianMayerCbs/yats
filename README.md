@@ -17,9 +17,10 @@ danach weder Initialisierung noch Ordnerwechsel, nur noch **SAP-Sync** für das 
    Checkouts auswählen oder den absoluten Pfad eingeben. Der letzte Unterordner darf
    fehlen. Einen vollständigen YATS-Ordner nur verknüpfen (ohne Launchpad-Adresse).
    Bei einem fehlerhaften expliziten Pfad diesen zuerst korrigieren.
-2. **SAP-Launchpad-Adresse** (optional): vorher im YATS-Edge am SAP-Launchpad anmelden. Vorbelegt ist
-   die Launchpad-Adresse von CBS; Kollegen anderer Firmen ersetzen sie durch ihre eigene. Ist im
-   YATS-Edge ein Launchpad-Tab offen, übernimmt YATS dessen Adresse; sonst die Adresse aus der Adresszeile kopieren
+2. **SAP-Launchpad-Adresse** (optional): Vorbelegt ist die Launchpad-Adresse von CBS; Kollegen
+   anderer Firmen ersetzen sie durch ihre eigene. **In neuem Tab öffnen** öffnet die Adresse aus dem
+   Feld (nur nach bestandener Prüfung) als neuen Tab im YATS-Edge; dort anmelden, denn YATS liest die
+   Sitzung später genau dort. Ist im YATS-Edge ein Launchpad-Tab offen, übernimmt YATS dessen Adresse; sonst die Adresse aus der Adresszeile kopieren
    (nur `https`, mit `sap-client`, z. B. `https://<SAP-Host>/sap/bc/ui2/flp?sap-client=…&sap-language=DE`).
    Keine Zugangsdaten eingeben. Mit Adresse erscheint das **Startdatum** (Vorgabe: 1. Januar des
    aktuellen Jahres); gelesen wird ab diesem Tag bis einschließlich 31. Dezember des aktuellen Jahres.
@@ -27,8 +28,10 @@ danach weder Initialisierung noch Ordnerwechsel, nur noch **SAP-Sync** für das 
    aus dem angemeldeten Launchpad, nur lesend; passen mehrere Einträge, wählt man aus einer kurzen Liste.
 3. **SuccessFactors-Adresse** (optional, für den Rollstunden-Sync): die SuccessFactors-Anmeldeadresse
    der Firma, z. B. `https://<host>/login?company=<id>` (nur `https`, mit `company`, ohne Zugangsdaten).
-   Vorbelegt ist die CBS-Adresse; Kollegen anderer Firmen ersetzen sie. Ist im YATS-Edge eine
+   Vorbelegt ist die CBS-Adresse; Kollegen anderer Firmen ersetzen sie. **In neuem Tab öffnen** öffnet
+   sie ebenfalls im YATS-Edge zum Anmelden. Ist im YATS-Edge eine
    SuccessFactors-Seite mit `company=…` offen, übernimmt YATS deren Adresse. Leer bleibt der Rollstunden-Sync aus.
+   Erst wenn beide Anmeldungen erledigt sind, **Einrichten und initialisieren** klicken.
 4. Unter **Verknüpfung** sind „Verknüpfung im Startmenü“ und „Verknüpfung auf dem Desktop“
    vorausgewählt. YATS legt am Ende den Eintrag „YATS“ mit derselben Logik wie
    `install-shortcut.ps1` an; ein Fehler dabei ist nur ein Hinweis. Die Taskleiste lässt sich

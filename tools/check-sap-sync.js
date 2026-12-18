@@ -135,8 +135,8 @@ async function checkSetup() {
         try { return { ok: true, json: async () => server(url, body) }; }
         catch (err) { return { ok: false, json: async () => ({ error: err.message, choices: err.choices }) }; }
       } });
-    for (const id of ['setup', 'dir', 'dirText', 'choose', 'launchpad', 'choices', 'fromBox', 'from', 'range', 'sfBox', 'sfText',
-      'successFactors', 'sfHint', 'startMenu', 'desktop', 'save', 'busy', 'busyTitle', 'progress', 'message', 'conflicts', 'cancel', 'open']) node(id);
+    for (const id of ['setup', 'dir', 'dirText', 'choose', 'launchpad', 'openLaunchpad', 'choices', 'fromBox', 'from', 'range', 'sfBox', 'sfText',
+      'successFactors', 'openSf', 'sfHint', 'startMenu', 'desktop', 'readyText', 'save', 'busy', 'busyTitle', 'progress', 'message', 'conflicts', 'cancel', 'open']) node(id);
     vm.runInContext(source, context, { filename: 'setup.js' });
     for (let i = 0; i < 10; i++) await tick();
     const submit = async () => { await nodes.setup.onsubmit({ preventDefault() {} }); };
@@ -272,6 +272,35 @@ async function checkSetup() {
   assert.deepEqual(posts(later.calls).map(c => c.url), ['/api/setup/sap', '/api/sap/initialize', '/api/sap/initialize']);
   assert.deepEqual(posts(later.calls)[0].body, { select: {}, successFactors: '' });
   assert.equal(later.nodes.open.hidden, false);
+
+  // „In neuem Tab öffnen“: nur gültige Feldadressen gehen an den Server, der sie im YATS-Edge öffnet
+  const tabs = await page((url, body) => {
+    if (url === '/api/setup' && !body) return { dir: 'C:\\Vorschlag', fixed: false, configured: false, launchpad: '', defaults };
+    if (url === '/api/setup/launchpad' || url === '/api/setup/successfactors') return {};
+    assert.equal(url, '/api/setup/open');
+    if (body.kind === 'successFactors') throw Error('YATS-Edge nicht erreichbar (DevTools-Port 9).');
+    return { ok: true };
+  });
+  assert.equal(tabs.nodes.readyText.hidden, false);
+  assert.match(tabs.nodes.readyText.textContent, /anmelden.*„Einrichten und initialisieren“/);
+  await tabs.nodes.openLaunchpad.onclick();
+  await tabs.nodes.openSf.onclick();
+  assert.deepEqual(posts(tabs.calls).map(c => c.body), [{ kind: 'launchpad', address: defaults.launchpad },
+    { kind: 'successFactors', address: defaults.successFactors }]);
+  assert.match(tabs.nodes.message.textContent, /YATS-Edge nicht erreichbar/);
+  await tabs.nodes.openLaunchpad.onclick();
+  assert.match(tabs.nodes.message.textContent, /SAP-Launchpad in einem neuen Tab im YATS-Edge geöffnet/);
+  for (const [field, button, value] of [['launchpad', 'openLaunchpad', 'http://sap.example.invalid/'], ['successFactors', 'openSf', ''],
+    ['successFactors', 'openSf', 'https://hr.example.com/login']]) {
+    tabs.nodes[field].value = value;
+    tabs.nodes[field].oninput();
+    await tabs.nodes[button].onclick();
+    assert.notEqual(tabs.nodes[field].validity, '', value);
+  }
+  assert.equal(posts(tabs.calls).length, 3);
+  tabs.nodes.launchpad.value = '';
+  tabs.nodes.launchpad.oninput();
+  assert.equal(tabs.nodes.readyText.hidden, true);
 }
 checkSync.setup = checkSetup;
 

@@ -184,6 +184,21 @@ async function openLaunchpad() {
   else await devtools('/json/new?' + encodeURI(launchpad), { method: 'PUT' });
 }
 
+// Startscreen: geprüfte Launchpad- bzw. SuccessFactors-Adresse als neuen Tab im YATS-Edge öffnen, damit die Anmeldung
+// dort entsteht, wo YATS sie später liest. Nur Navigation; Target.createTarget behält auch den #-Teil der Adresse.
+const OPEN = { launchpad: fromLaunchpad, successFactors: fromSuccessFactors };
+async function openTab(kind, address) {
+  if (!Object.hasOwn(OPEN, kind)) throw Object.assign(Error('Unbekannte Adresse.'), { status: 400 });
+  OPEN[kind](address);
+  const url = new URL(String(address).trim()).href;
+  const port = edgePort();
+  try { await module.exports.cdp('Target.createTarget', { url }, port); }
+  catch {
+    throw Object.assign(Error(`YATS-Edge nicht erreichbar (DevTools-Port ${port}). YATS mit start.cmd öffnen und erneut versuchen.`),
+      { status: 503 });
+  }
+}
+
 // Cookie-Krug nur im Speicher: Cookies des SAP-Hosts aus Edge plus alles, was SAP in diesem Lauf neu setzt
 const jar = new Map();
 const forHost = (cookies, host) => cookies.filter(c => {
@@ -335,7 +350,7 @@ async function closeEdge() {
 }
 
 module.exports = { PROFILE, defaultPort, NO_PORT, profileRunning, fromLaunchpad, findLaunchpad, config, connect, get, batch, parseBatch, request, running, edgeArgs, closeEdge, forHost, SessionError,
-  ServiceError, LOGIN, KINDS, session, edgePort, ensureEdge, devtools, send, cdp, pages, debugPort, fromSuccessFactors, findSuccessFactors };
+  ServiceError, LOGIN, KINDS, session, edgePort, ensureEdge, devtools, send, cdp, pages, debugPort, fromSuccessFactors, findSuccessFactors, openTab };
 
 if (require.main === module) {
   (async () => {

@@ -141,11 +141,17 @@ test('Startscreen: Einrichtung mit Launchpad-Adresse, dann einmalige Initialisie
   assert.equal(setupState({}, base, () => []).dir, path.join(os.homedir(), 'Zeiterfassung'));
   const dir = fs.mkdtempSync(path.join(tmp, 'init-'));
   const tab = `https://sap.example.invalid/sap/bc/ui2/flp?${CLIENT}100`;
+  const opened = path.join(fs.mkdtempSync(path.join(tmp, 'open-')), 'tabs.txt');
   const url = await startServer(t, ['-e', `
     const edge = require('./tools/sap-edge');
     edge.connect = async () => {};
     edge.findLaunchpad = async () => '${tab}';
     edge.findSuccessFactors = async () => null;
+    // neue Tabs im YATS-Edge nur protokollieren
+    edge.cdp = async (method, params) => {
+      if (params.url.includes('unreachable')) throw Error('kein Edge');
+      require('fs').appendFileSync(${JSON.stringify(opened)}, JSON.stringify([method, params.url]) + '\\n');
+    };
     // fiktives angemeldetes Launchpad statt YATS-Edge
     edge.session = async () => require('./examples/sap-launchpad').session();
     // sap-api lädt die Daten; vor der Einrichtung gibt es sie noch nicht, daher erst beim ersten Laden ersetzen
@@ -176,7 +182,19 @@ test('Startscreen: Einrichtung mit Launchpad-Adresse, dann einmalige Initialisie
   const year = new Date().getFullYear();
   const from = `${year}-11-29`;
   assert.equal((await (await fetch(url + 'setup/launchpad')).json()).launchpad, tab);
-  await post('sap/initialize', { from }, 404);
+  // „In neuem Tab öffnen“: nur geprüfte https-Adressen aus dem Startscreen, als neuer Tab im YATS-Edge samt #-Teil
+  const sfLogin = 'https://hr.example.com/login?company=zzcorp';
+  await post('setup/open', { kind: 'launchpad', address: ` ${tab}#Shell-home ` });
+  await post('setup/open', { kind: 'successFactors', address: sfLogin });
+  for (const [kind, address] of [['launchpad', `http://sap.example.invalid/?${CLIENT}100`], ['launchpad', 'https://sap.example.invalid/flp'],
+    ['launchpad', `https://u:p@sap.example.invalid/?${CLIENT}100`], ['successFactors', 'https://hr.example.com/login'],
+    ['successFactors', 'javascript:alert(1)//?company=x'], ['other', sfLogin], ['__proto__', sfLogin]])
+    await post('setup/open', { kind, address }, 400);
+  await post('setup/open', { kind: 'launchpad', address: tab }, 403, {});
+  assert.match((await post('setup/open', { kind: 'successFactors', address: 'https://unreachable.example.invalid/login?company=zz' }, 503)).error,
+    /YATS-Edge nicht erreichbar/);
+  const tabs = () => fs.readFileSync(opened, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(tabs(), [['Target.createTarget', tab + '#Shell-home'], ['Target.createTarget', sfLogin]]);
   // nur https mit dreistelligem sap-client; ungültige Adressen legen nichts an
   for (const launchpad of [`http://sap.example.invalid/?${CLIENT}100`, 'https://sap.example.invalid/flp', `https://sap.example.invalid/?${CLIENT}1`,
     `https://u:p@sap.example.invalid/?${CLIENT}100`, `https://sap.example.invalid/?${CLIENT}100&sap-language=Deutsch`, 'kein Link'])
@@ -230,6 +248,8 @@ test('Startscreen: Einrichtung mit Launchpad-Adresse, dann einmalige Initialisie
   assert.match(await (await fetch(origin)).text(), /id="sapSync"/);
   assert.equal((await fetch(url + 'setup')).status, 404);
   assert.match((await post('sap/initialize', { from }, 409)).error, /bereits initialisiert/);
+  await post('setup/open', { kind: 'launchpad', address: tab }, 409);
+  assert.equal(tabs().length, 2);
 });
 
 test('UI-API speichert mit Revision und lehnt veraltetes PUT ab', async t => {

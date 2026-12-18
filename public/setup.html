@@ -14,19 +14,25 @@
     <input id="dir" required autocomplete="off">
     <button type="button" id="choose">Ordner auswählen …</button>
     <h2>SAP</h2>
-    <p>Melde dich vorher in diesem YATS-Edge-Fenster in einem neuen Tab am SAP-Launchpad an. YATS übernimmt die Adresse dann von selbst, sonst kopierst du sie aus der Adresszeile. Vorbelegt ist die CBS-Adresse; andere Firmen ersetzen sie. Ohne Adresse wird YATS ohne SAP eingerichtet.</p>
+    <p>Vorbelegt ist die CBS-Adresse; andere Firmen ersetzen sie durch die Adresse ihres SAP-Launchpads. „In neuem Tab öffnen“ öffnet sie in diesem YATS-Edge-Fenster – dort anmelden, damit YATS die Sitzung später lesen kann. Ist ein Launchpad-Tab offen, übernimmt YATS dessen Adresse. Ohne Adresse wird YATS ohne SAP eingerichtet.</p>
     <p class="muted">Alles Weitere (Zeiterfassungs-App, SAP-Dienste, Stundenarten) liest YATS lesend aus dem Launchpad und prüft es, bevor es gespeichert wird.</p>
     <label for="launchpad">SAP-Launchpad-Adresse</label>
-    <input id="launchpad" type="url" spellcheck="false" autocomplete="off" aria-describedby="launchpadHint"
-      placeholder="https://sap.example.com/sap/bc/ui2/flp?sap-client=…">
+    <div class="url-row">
+      <input id="launchpad" type="url" spellcheck="false" autocomplete="off" aria-describedby="launchpadHint"
+        placeholder="https://sap.example.com/sap/bc/ui2/flp?sap-client=…">
+      <button type="button" id="openLaunchpad">In neuem Tab öffnen</button>
+    </div>
     <div id="launchpadHint" class="muted">https mit sap-client, ohne Zugangsdaten.</div>
     <div id="choices" hidden></div>
     <h2>SuccessFactors (Rollstunden)</h2>
     <div id="sfBox">
-    <p id="sfText">Optional: Für den Rollstunden-Sync die SuccessFactors-Anmeldeadresse eurer Firma einfügen, z. B. https://&lt;host&gt;/login?company=&lt;id&gt;. Vorbelegt ist die CBS-Adresse; andere Firmen ersetzen sie. Ist im YATS-Edge eine SuccessFactors-Seite mit company=… offen, übernimmt YATS deren Adresse. Ohne Adresse bleibt der Rollstunden-Sync aus.</p>
+    <p id="sfText">Optional für den Rollstunden-Sync: die SuccessFactors-Anmeldeadresse eurer Firma, z. B. https://&lt;host&gt;/login?company=&lt;id&gt;. Vorbelegt ist die CBS-Adresse; andere Firmen ersetzen sie. „In neuem Tab öffnen“ öffnet sie in diesem YATS-Edge-Fenster – dort ebenfalls anmelden. Ist eine SuccessFactors-Seite mit company=… offen, übernimmt YATS deren Adresse. Ohne Adresse bleibt der Rollstunden-Sync aus.</p>
     <label for="successFactors">SuccessFactors-Adresse</label>
-    <input id="successFactors" type="url" spellcheck="false" autocomplete="off" aria-describedby="sfHint"
-      placeholder="https://sf.example.invalid/login?company=beispiel">
+    <div class="url-row">
+      <input id="successFactors" type="url" spellcheck="false" autocomplete="off" aria-describedby="sfHint"
+        placeholder="https://sf.example.invalid/login?company=beispiel">
+      <button type="button" id="openSf">In neuem Tab öffnen</button>
+    </div>
     <div id="sfHint" class="muted">https mit company=…, ohne Zugangsdaten.</div>
     </div>
     <div id="fromBox" hidden>
@@ -37,6 +43,7 @@
     <h2>Verknüpfung</h2>
     <label class="check"><input type="checkbox" id="startMenu" checked> Verknüpfung im Startmenü</label>
     <label class="check"><input type="checkbox" id="desktop" checked> Verknüpfung auf dem Desktop</label>
+    <p id="readyText" class="muted">Mit SAP: erst in den geöffneten Tabs anmelden (Launchpad und gegebenenfalls SuccessFactors), dann „Einrichten und initialisieren“.</p>
     <button class="primary" id="save" disabled>Einrichten</button>
   </form>
   <div id="busy" class="sap-progress" hidden>

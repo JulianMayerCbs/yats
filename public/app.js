@@ -68,7 +68,7 @@ function colors(key) {
 }
 function entryColors(e) {
   const p = state.byKey.get(e.target);
-  return brandColors((p && p.customer) || e.customer);
+  return bookingColors(e, (p && p.customer) || e.customer);
 }
 function styleOf([bg, fg, bd, stripe]) { return `background:${bg};color:${fg};border-color:${bd};border-left-color:${stripe || bd}`; }
 function styleFor(key) { return styleOf(colors(key)); }
@@ -376,7 +376,8 @@ function renderTree() {
       }
     }
   }
-  html.push(`<div class="group">${words.length ? 'Treffer' : 'Kunden'}</div>`);
+  html.push(`<div class="group">${words.length ? 'Treffer' : 'Kunden'}</div>`,
+    `<datalist id="customerPalette">${(ui.colorPalette || []).map(c => `<option value="${esc(c)}">`).join('')}</datalist>`);
 
   const customers = [...new Set(state.projects.map(p => p.customer))]
     .sort((a, b) => (a.startsWith('cbs') - b.startsWith('cbs')) || a.localeCompare(b));
@@ -386,7 +387,7 @@ function renderTree() {
     const cOpen = words.length || state.open.has('c:' + cust);
     const own = ui.customerColors?.[String(cust).trim()];
     html.push(`<div class="node l1" data-open="c:${esc(cust)}"><span class="chev">${cOpen ? '▾' : '▸'}</span>
-      <input type="color" class="cpick" data-customer="${esc(cust)}" value="${brandColors(cust)[2].toLowerCase()}"
+      <input type="color" class="cpick" list="customerPalette" data-customer="${esc(cust)}" value="${brandColors(cust)[2].toLowerCase()}"
         title="Kundenfarbe ändern${own?.manual ? '' : ' (automatisch vergeben)'}" aria-label="Kundenfarbe ${esc(cust)}">
       <span class="name">${esc(cust)}</span>${own?.manual ? `<button type="button" class="creset" data-customer="${esc(cust)}"
         title="Wieder automatische Farbe" aria-label="Automatische Farbe für ${esc(cust)}">↺</button>` : ''}</div>`);
@@ -684,7 +685,7 @@ function renderDetail() {
   else if (e.status !== 'übertragen' && e.sapNo && ['10', '20'].includes(String(e.sapStatus))) action = `<button id="dDelSap" class="danger" title="In SAP löschen (vormerken – passiert beim nächsten Übertragen)" aria-label="In SAP löschen">${ICON.trash}</button>`;
 
   box.innerHTML = `
-    <div class="card" style="${p ? styleFor(e.target) : styleOf(entryColors(e))}">
+    <div class="card" style="${styleOf(entryColors(e))}">
       <div class="ttl">${esc(title)}</div>
       <div class="sub">${esc([shortCustomer(customer), project && project !== title ? project : ''].filter(Boolean).join(' › '))}</div>
       <div class="meta"><span class="status ${statusCls}" title="${esc(STATUS_TEXT[e.status])}">${statusTxt}</span>${sapTxt ? `<span>${esc(sapTxt)}</span>` : ''}</div>

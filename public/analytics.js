@@ -470,7 +470,7 @@ function renderList() {
   $('cellSel').innerHTML = sel ? `<span class="selchip">Auswahl: ${esc([...sel.row, ...(sel.col || [])].join(' · ') || 'Gesamt')}<button title="Auswahl aufheben">✕</button></span>` : '';
   const head = `<tr>${LIST_COLS.map(([k, l]) => `<th class="${k === 'hours' ? '' : 'l'}${k === listSort.key ? ' on' + (listSort.asc ? ' asc' : '') : ''}" data-k="${k}">${l}</th>`).join('')}</tr>`;
   const rows = list.slice(0, LIMIT).map(e => `<tr>${LIST_COLS.map(([k, , g]) => k === 'hours' ? `<td>${fmt(e.hours)}</td>`
-    : k === 'descInvoice' || k === 'descInternal' ? `<td class="txt">${esc(g(e))}</td>` : `<td class="l">${k === 'customer' && e.customer ? brandDot(e.customer) : ''}${esc(g(e))}</td>`).join('')}</tr>`).join('');
+    : k === 'descInvoice' || k === 'descInternal' ? `<td class="txt">${esc(g(e))}</td>` : `<td class="l">${k === 'customer' && e.customer ? brandDot(e.customer, bookingColors(e)) : ''}${esc(g(e))}</td>`).join('')}</tr>`).join('');
   $('list').innerHTML = `<thead>${head}</thead><tbody>${rows}<tr class="sum"><td class="l" colspan="7">Summe</td><td>${fmt(sum)}</td><td colspan="4"></td></tr></tbody>`;
 }
 $('list').addEventListener('click', ev => {

@@ -293,6 +293,40 @@ test('Kundenfarben: feste Palette, dann Goldener Winkel; vorhandene und Marken-K
   const [bg, fg, main, stripe] = colors.derive('#2f7fc1');
   assert.equal(main, '#2f7fc1');
   for (const c of [bg, fg, stripe]) assert.match(c, /^#[0-9a-f]{6}$/);
+  // auch knallige, helle Töne (Gelb) bleiben als Schrift auf der Fläche lesbar
+  for (const c of [...colors.PALETTE, colors.extra(0), '#ffff00']) { const [b, f] = colors.derive(c); assert.ok(colors.contrast(f, b) >= 4.5, c); }
+});
+
+test('Kundenfarben: automatische Farben der alten Palette wandern auf die neue, manuelle bleiben', () => {
+  const colors = require('../lib/colors');
+  const old = colors.OLD_PALETTE;
+  const saved = { 'Fantasie A': { color: old[0] }, 'Fantasie B': { color: old[6] }, 'Fantasie C': { color: old[2], manual: true },
+    'Fantasie D': { color: '#123456' }, 'Fantasie E': { color: colors.PALETTE[4], manual: true }, 'Fantasie F': { color: old[4] } };
+  const { customers, added } = colors.assign(saved, Object.keys(saved), []);
+  assert.equal(added, true);
+  assert.deepEqual(customers['Fantasie A'], { color: colors.PALETTE[0] });
+  assert.deepEqual(customers['Fantasie B'], { color: colors.PALETTE[6] });
+  assert.deepEqual(customers['Fantasie C'], { color: old[2], manual: true });
+  assert.deepEqual(customers['Fantasie D'], { color: '#123456' });
+  // Zielfarbe schon manuell vergeben: nächste freie statt doppelt
+  assert.deepEqual(customers['Fantasie F'], { color: colors.PALETTE[1] });
+  assert.equal(colors.assign(customers, Object.keys(saved), []).added, false);
+});
+
+test('Buchungsfarben: FZA, Teilzeit und Abwesenheiten neutral grau, Arbeit in Kundenfarbe', () => {
+  const vm = require('node:vm');
+  const ctx = { fetch: () => new Promise(() => {}) };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(root, 'public', 'brands.js'), 'utf8') +
+    ';ui.customerColors = { "Fantasie": { colors: ["#a", "#b", "#c", "#d"] } }; ui.partTimeRole = "TZ"; this.bc = bookingColors; this.gray = NEUTRAL_COLORS;', ctx);
+  const c = e => ctx.bc({ customer: 'Fantasie', ...e })[2];
+  assert.equal(c({ kind: 'fakturiert', billable: true }), '#c');
+  assert.equal(c({ kind: 'nicht fakturiert', descInvoice: 'Konzept' }), '#c');
+  assert.equal(c({ kind: 'Reise' }), '#c');
+  assert.equal(c({ billable: true }), '#c');
+  for (const e of [{ kind: 'nicht fakturiert', descInvoice: 'FZA Brückentag' }, { billable: false, descInvoice: ' fza' },
+    { kind: 'Teilzeit' }, { kind: 'Urlaub' }, { kind: 'Krankheit' }, { kind: 'nicht fakturiert', target: 'I-1|TZ' }])
+    assert.equal(c(e), ctx.gray[2], JSON.stringify(e));
 });
 
 test('Kundenfarben werden im Datenordner gemerkt und lassen sich manuell ändern und zurücksetzen', async t => {
@@ -331,6 +365,12 @@ test('Kundenfarben werden im Datenordner gemerkt und lassen sich manuell ändern
   assert.deepEqual(afterReset['Demo-Werkstatt'], { colors: colors.derive(colors.PALETTE[1]) });
   const resetBrand = await post(reset.headers.get('etag'), { customer: 'Wolkenwäscherei Flausch', color: null });
   assert.equal((await resetBrand.json()).customerColors['Wolkenwäscherei Flausch'], undefined);
+
+  // Vorschläge für den Farbwähler; alte automatische Farbe wird beim Laden umgestellt und gemerkt
+  assert.deepEqual(config.colorPalette, colors.PALETTE);
+  fs.writeFileSync(file, JSON.stringify({ customers: { 'Demo-Werkstatt': { color: colors.OLD_PALETTE[1] } } }));
+  assert.equal((await (await fetch(url + 'config/ui')).json()).customerColors['Demo-Werkstatt'].colors[2], colors.PALETTE[1]);
+  assert.deepEqual(colors.load().customers['Demo-Werkstatt'], { color: colors.PALETTE[1] });
 
   // beschädigte Datei wird nie überschrieben; manuelle Änderung meldet den Fehler
   fs.writeFileSync(file, '{kaputt');

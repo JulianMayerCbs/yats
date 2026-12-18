@@ -105,14 +105,22 @@ Keine automatischen Backups oder Git-Aktionen; bei Bedarf die OneDrive-Versionie
 
 Jeder Kunde bekommt automatisch eine eigene Farbe für Kalender, Projektbaum, Utilization, Analytics und
 Pre-Booked. Ein neuer Kunde (aus `projekte.csv`, sonst aus `buchungen.csv`) erhält beim ersten Laden die
-nächste freie Farbe einer festen Palette; ist sie erschöpft, verteilt YATS weitere Töne im Goldenen Winkel.
+nächste freie Farbe einer festen, kräftigen Palette (Blau, Rot, Grün, Orange, Lila, Türkis, Gelb, Pink, Blaugrün,
+Indigo, Limette, Koralle, Rosa); ist sie erschöpft, verteilt YATS weitere Töne im Goldenen Winkel. Fläche und Schrift
+der Blöcke werden daraus so abgeleitet, dass der Text lesbar bleibt.
 Die Zuordnung steht in `kundenfarben.json` im Datenordner und bleibt stabil, auch wenn weitere Kunden
-hinzukommen. Die Datei entsteht von selbst; bestehende Ordner brauchen keine Migration. Im Projektbaum
-unter **Kunden** öffnet der Farbpunkt vor dem Kundennamen einen Farbwähler. Die gewählte Farbe wird
+hinzukommen. Die Datei entsteht von selbst; bestehende Ordner brauchen keine Migration. Automatisch vergebene
+Farben der früheren, gedeckten Palette stellt YATS beim Laden auf die neue Farbe an gleicher Stelle um; manuell
+gewählte bleiben. Im Projektbaum
+unter **Kunden** öffnet der Farbpunkt vor dem Kundennamen einen Farbwähler mit der Palette als Vorschlag. Die gewählte Farbe wird
 gespeichert und gilt auf allen Seiten; **↺** vergibt wieder automatisch. Vorrang: manuell gewählte Farbe,
 dann ein passender Eintrag in `brands` der `config.json`, dann die automatische Farbe. Eine beschädigte
 `kundenfarben.json` überschreibt YATS nicht; es zeigt dann die automatischen Farben und meldet manuelle
 Änderungen als Fehler, bis die Datei korrigiert oder gelöscht ist.
+
+Buchungen mit FZA (nicht fakturiert, Rechnungstext beginnt mit „FZA“), Teilzeit und Abwesenheiten (Urlaub,
+Krankheit usw.) erscheinen im Kalender, in der Detailkarte und in der Buchungsliste von Analytics immer neutral
+grau, unabhängig vom Kunden.
 
 **Nur auf einem Gerät zurzeit schreiben.** OneDrive ist keine verteilte Datenbank. Vor dem Gerätewechsel
 Synchronisation abwarten. YATS sperrt während der Änderung über `.yats.lock`, schreibt über eine temporäre

@@ -28,16 +28,35 @@ async function start() {
   const exe = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles].filter(Boolean)
     .map(base => path.join(base, 'Microsoft', 'Edge', 'Application', 'msedge.exe')).find(p => fs.existsSync(p));
   if (!exe) throw Error('Bitte http://localhost:4711/ im Browser öffnen.');
-  const home = 'http://localhost:4711/';
-  let args = health.setup ? [home] : [`--user-data-dir=${path.join(process.env.LOCALAPPDATA, 'yats', 'sap-edge')}`, '--no-first-run', home];
-  // Mit SAP: eigenes Edge mit DevTools-Port (nur 127.0.0.1) und Launchpad; läuft es schon, nur YATS als Tab öffnen.
-  if (!health.setup && require('../lib/data').sapEnabled) {
-    const sap = require('./sap-edge');
-    if (!await sap.running()) {
-      fs.rmSync(path.join(sap.PROFILE, 'Default', 'Sessions'), { recursive: true, force: true });
-      args = sap.edgeArgs([home, sap.config().launchpad]);
-    }
+  const sap = require('./sap-edge');
+  const options = { setup: health.setup };
+  if (!health.setup) {
+    const data = require('../lib/data');
+    Object.assign(options, { sapEnabled: data.sapEnabled, sfEnabled: data.sfEnabled });
   }
-  spawn(exe, args, { stdio: 'ignore', detached: true }).unref();
+  const port = options.setup ? sap.defaultPort() : options.sapEnabled || options.sfEnabled ? sap.debugPort() : null;
+  if (port) {
+    options.port = port;
+    if (options.sapEnabled) options.launchpad = sap.config().launchpad;
+    options.running = await sap.running(port);
+    if (!options.running && sap.profileRunning()) {
+      console.warn(sap.NO_PORT(port));
+      options.running = true; // nur als Tab an das offene YATS-Edge weiterreichen
+    } else if (!options.running) fs.rmSync(path.join(sap.PROFILE, 'Default', 'Sessions'), { recursive: true, force: true });
+  }
+  spawn(exe, launchArgs(options), { stdio: 'ignore', detached: true }).unref();
 }
-start().catch(e => { console.error(e.message); process.exitCode = 1; });
+
+// Edge-Argumente: immer das eigene YATS-Profil, nie das normale Edge-Profil des Nutzers. Schon die Einrichtung
+// startet es mit dem Standard-DevTools-Port (nur 127.0.0.1), damit „SAP initialisieren“ danach im selben Fenster
+// ohne Neustart läuft. Läuft das Profil schon, leitet Edge den Aufruf als neuen Tab an das offene Fenster weiter.
+function launchArgs({ setup = false, sapEnabled = false, sfEnabled = false, running = false, port, launchpad }) {
+  const sap = require('./sap-edge');
+  const home = 'http://localhost:4711/';
+  if (setup && !running) return sap.edgeArgs([home], sap.defaultPort());
+  if (running || !sapEnabled && !sfEnabled) return [`--user-data-dir=${sap.PROFILE}`, '--no-first-run', home];
+  return sap.edgeArgs(sapEnabled ? [home, launchpad] : [home], port);
+}
+
+module.exports = { launchArgs };
+if (require.main === module) start().catch(e => { console.error(e.message); process.exitCode = 1; });

@@ -89,7 +89,8 @@ test('Erststart nur lokal, Festpfad beachten und bestehende Daten nur verknüpfe
   assert.equal((await setup('https://example.invalid')).status, 403);
   assert.equal((await setup(origin, { enabled: true })).status, 400);
   assert.deepEqual(fs.readdirSync(dir), []);
-  assert.equal((await setup(origin, require('../config.example.json').sap)).status, 200);
+  const { edgeDebugPort, ...withoutPort } = require('../config.example.json').sap;
+  assert.equal((await setup(origin, withoutPort)).status, 200);
   assert.equal((await (await fetch(url + 'health')).json()).setup, false);
   assert.match(await (await fetch(origin)).text(), /id="sapInit"/);
   for (const route of ['entries', 'status'])
@@ -103,6 +104,8 @@ test('Erststart nur lokal, Festpfad beachten und bestehende Daten nur verknüpfe
     fs.writeFileSync(file, empty);
   }
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'))).sap.enabled, true);
+  // die Einrichtung übernimmt den Standard-Port, mit dem start.js das YATS-Edge schon im Setup startet
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'))).sap.edgeDebugPort, edgeDebugPort);
   assert.deepEqual(fs.readdirSync(base), []);
   assert.throws(() => initialize({ dir }), /leeren Ordner/);
   assert.throws(() => initialize({ dir: base, link: true }, base), /außerhalb/);
@@ -300,6 +303,37 @@ test('SuccessFactors: Konfiguration und Seitenwerte prüfen, ohne Netzzugriff', 
   assert.equal(debugPort({ successFactors: { enabled: true, edgeDebugPort: 9444 } }), 9444);
   assert.equal(debugPort({ sap: { edgeDebugPort: 9333 }, successFactors: { edgeDebugPort: 9444 } }), 9333);
   assert.throws(() => debugPort({ successFactors: { enabled: true } }), /DevTools-Port/);
+});
+
+test('start.js öffnet immer das YATS-Edge-Profil, schon in der Einrichtung mit Standard-DevTools-Port', async t => {
+  const { launchArgs } = require('../tools/start');
+  const edge = require('../tools/sap-edge');
+  const profile = `--user-data-dir=${edge.PROFILE}`;
+  const port = `--remote-debugging-port=${edge.defaultPort()}`;
+  const home = 'http://localhost:4711/';
+  const setup = launchArgs({ setup: true });
+  assert.ok(setup.includes(profile) && setup.includes(port) && setup.includes('--remote-debugging-address=127.0.0.1'));
+  assert.equal(setup.at(-1), home);
+  for (const options of [{ setup: true, running: true }, {}, { sapEnabled: true, running: true }])
+    assert.deepEqual(launchArgs(options), [profile, '--no-first-run', home]);
+  t.mock.method(edge, 'config', assert.fail);
+  const sap = launchArgs({ sapEnabled: true, port: 9333, launchpad: 'https://sap.example.com/flp' });
+  assert.ok(sap.includes(profile) && sap.includes('--remote-debugging-port=9333'));
+  assert.deepEqual(sap.slice(-2), [home, 'https://sap.example.com/flp']);
+  assert.equal(launchArgs({ sfEnabled: true, port: 9333 }).at(-1), home);
+  for (const options of [{ setup: true }, {}, { sapEnabled: true, port: 9333, launchpad: 'https://sap.example.com/flp' }, { sfEnabled: true, port: 9333 }, { setup: true, running: true }])
+    assert.ok(launchArgs(options).every(a => !a.startsWith('--user-data-dir=') || a === profile));
+});
+
+test('ensureEdge meldet ein laufendes YATS-Profil ohne erreichbaren Port, statt Edge erneut zu starten', async t => {
+  const edge = require('../tools/sap-edge');
+  const lockDir = fs.mkdtempSync(path.join(tmp, 'edge-'));
+  assert.equal(edge.profileRunning(lockDir), false);
+  fs.writeFileSync(path.join(lockDir, 'lockfile'), '');
+  assert.equal(edge.profileRunning(lockDir), false);
+  t.mock.method(edge, 'profileRunning', () => true);
+  t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('fetch failed'); });
+  await assert.rejects(edge.ensureEdge(['https://sap.example.com/']), /alle YATS-Edge-Fenster schließen/);
 });
 
 test('Rollstunden-API nur mit eingerichtetem SuccessFactors; Sitzungsfehler verständlich', async t => {

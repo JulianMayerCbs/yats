@@ -5,8 +5,13 @@ eigenen Rechner verwenden.
 
 ## Anmeldung ?ber das eigene Edge-Profil
 
-`start.cmd` startet bei aktivem SAP ein separates Edge-Profil unter `%LOCALAPPDATA%\yats\sap-edge`
-mit DevTools-Port (nur `127.0.0.1`) und ?ffnet YATS und das SAP-Launchpad. Dort meldet man sich
+`start.cmd` öffnet YATS immer im separaten Edge-Profil unter `%LOCALAPPDATA%\yats\sap-edge`, nie im
+normalen Edge-Profil. Schon die Einrichtung startet es mit dem Standard-DevTools-Port aus
+`config.example.json` (nur `127.0.0.1`); fehlt `edgeDebugPort` in der eingefügten SAP-Vorlage, übernimmt
+die Einrichtung diesen Port. So läuft „SAP initialisieren“ danach im selben Fenster ohne Neustart.
+Bei aktivem SAP öffnet `start.cmd` zusätzlich das SAP-Launchpad. Läuft das YATS-Edge ohne den
+konfigurierten Port (z. B. aus einer älteren Version), meldet YATS das: alle YATS-Edge-Fenster schließen,
+YATS mit `start.cmd` erneut öffnen und es noch einmal versuchen. Am Launchpad meldet man sich
 selbst regul?r per SSO an. `tools/sap-edge.js` liest die Sitzung dieses Profils zur Laufzeit ?ber den
 lokalen DevTools-Port aus und h?lt sie **nur im Speicher**. Sitzungswerte werden nie geloggt, ausgegeben
 oder in Dateien, Tests oder den Datenordner geschrieben; `tools/check-public.js` blockiert sie zus?tzlich.

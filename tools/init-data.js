@@ -66,7 +66,7 @@ function initialize({ dir, sap, demo = false, link = false, snapshot, previousDi
             !Object.keys(sap.kinds || {}).length || Object.entries(sap.kinds).some(([k, v]) =>
               !/^\d{4}$/.test(k) || typeof v !== 'string' || !v.trim()))
           throw Error('Nur SAP-Einstellungen gemäß config.example.json angeben.');
-        require('./sap-edge').config(sap);
+        require('./sap-edge').config(sap = { edgeDebugPort: settings.sap.edgeDebugPort, ...sap });
         settings.sap = { ...sap, enabled: true };
       }
       for (const name of tables) {

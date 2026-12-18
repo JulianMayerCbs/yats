@@ -18,6 +18,8 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
 const PROFILE = path.join(process.env.LOCALAPPDATA || '.', 'yats', 'sap-edge');
+// Standard-Port aus der Vorlage: damit startet schon die Einrichtung, und die Einrichtung übernimmt ihn als Vorgabe
+const defaultPort = () => require('../config.example.json').sap.edgeDebugPort;
 const LOGIN_PAGE = /^https:\/\/login\.microsoftonline\.com\//;
 const EDGE = () => ['ProgramFiles(x86)', 'ProgramFiles']
   .map(v => process.env[v] && path.join(process.env[v], 'Microsoft', 'Edge', 'Application', 'msedge.exe'))
@@ -51,25 +53,39 @@ function debugPort(settings = require('../lib/data').settings) {
   return port;
 }
 
-async function devtools(pathname, options = {}) {
-  const r = await fetch(`http://127.0.0.1:${debugPort()}${pathname}`, { ...options, signal: AbortSignal.timeout(2000) });
+async function devtools(pathname, options = {}, port = debugPort()) {
+  const r = await fetch(`http://127.0.0.1:${port}${pathname}`, { ...options, signal: AbortSignal.timeout(2000) });
   return r.json();
 }
 
 // Läuft das eigene Edge mit DevTools-Port?
-async function running() {
-  try { await devtools('/json/version'); return true; } catch { return false; }
+async function running(port = debugPort()) {
+  try { await devtools('/json/version', {}, port); return true; } catch { return false; }
+}
+
+// Läuft irgendein Edge mit dem YATS-Profil? Edge hält „lockfile“ im Profil exklusiv offen (nur Lesen geteilt).
+// Nur das YATS-Profil wird geprüft, nie das normale Edge-Profil.
+function profileRunning(dir = PROFILE) {
+  let fd;
+  try { fd = fs.openSync(path.join(dir, 'lockfile'), 'r+'); } catch (e) { return e.code === 'EBUSY'; }
+  fs.closeSync(fd);
+  return false;
 }
 
 // Argumente für ein neues Edge mit eigenem Profil und DevTools-Port (nur 127.0.0.1)
-function edgeArgs(urls) {
-  return [`--remote-debugging-port=${debugPort()}`, '--remote-debugging-address=127.0.0.1',
+function edgeArgs(urls, port = debugPort()) {
+  return [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1',
     `--user-data-dir=${PROFILE}`, '--no-first-run', '--no-default-browser-check', ...urls];
 }
+
+const NO_PORT = port => `Das YATS-Edge-Fenster läuft ohne DevTools-Port ${port}. Bitte alle YATS-Edge-Fenster schließen, ` +
+  'YATS mit start.cmd erneut öffnen und es noch einmal versuchen.';
 
 // Edge mit eigenem Profil starten (falls nicht schon offen). Das Fenster bleibt nach dem Skript offen.
 async function ensureEdge(urls = [config().launchpad]) {
   try { return await devtools('/json/version'); } catch { /* läuft nicht */ }
+  // Ein zweiter Start mit demselben Profil würde nur an das laufende Edge weitergeleitet; der Port käme nie.
+  if (module.exports.profileRunning()) throw new Error(NO_PORT(debugPort()));
   const exe = EDGE();
   if (!exe) throw new Error('msedge.exe nicht gefunden');
   fs.mkdirSync(PROFILE, { recursive: true });
@@ -240,7 +256,7 @@ async function closeEdge() {
   return true;
 }
 
-module.exports = { PROFILE, config, connect, get, batch, parseBatch, request, running, edgeArgs, closeEdge, forHost, SessionError,
+module.exports = { PROFILE, defaultPort, NO_PORT, profileRunning, config, connect, get, batch, parseBatch, request, running, edgeArgs, closeEdge, forHost, SessionError,
   ensureEdge, devtools, send, cdp, pages, debugPort };
 
 if (require.main === module) {

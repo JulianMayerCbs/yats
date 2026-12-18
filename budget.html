@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="de">
 <head>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <link rel="icon" href="favicon.ico">
   <script src="runtime.js"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,6 +13,7 @@
 </head>
 <body class="an">
   <header class="bar">
+    <img src="favicon.ico" alt="YATS" width="28" height="28">
     <button id="back" class="back" title="Zurück zur Zeiterfassung (Alt+←)">‹ Zeiterfassung</button>
     <b>Pre-Booked</b>
     <span class="muted">Vorausbuchungen und ihre Abarbeitung</span>

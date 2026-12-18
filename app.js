@@ -6,14 +6,14 @@ const STEP = 0.25;         // Raster in Stunden
 const HOUR_PX = 36;        // muss zu --hour in style.css passen
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const STATUS_TEXT = {
-  lokal: 'Nur lokal – noch nicht im Zeitkonto',
-  'übertragen': 'Ins Zeitkonto übertragen – im Zeitkonto noch nicht zurück',
-  gebucht: 'Im Zeitkonto gebucht',
-  'löschen': 'Zum Löschen im Zeitkonto vorgemerkt – wird beim nächsten Übertragen gelöscht',
-  'ändern': 'Änderung (Dauer/Text) vorgemerkt – wird beim nächsten Übertragen im Zeitkonto aktualisiert',
+  lokal: 'Nur lokal – noch nicht im SAP-Timesheet',
+  'übertragen': 'Ins SAP-Timesheet übertragen – im SAP-Export noch nicht zurück',
+  sap: 'In SAP gebucht',
+  'löschen': 'Zum Löschen in SAP vorgemerkt – wird beim nächsten Übertragen gelöscht',
+  'ändern': 'Änderung (Dauer/Text) vorgemerkt – wird beim nächsten Übertragen in SAP aktualisiert',
 };
 
-const BOOKING_STATUS = { offen: 'in Bearbeitung', frei: 'freigegeben', fest: 'genehmigt', abgelehnt: 'abgelehnt', storniert: 'storniert' };
+const SAP_STATUS = { 10: 'in Bearbeitung', 20: 'freigegeben', 30: 'genehmigt', 40: 'abgelehnt', 60: 'storniert' };
 
 // Kundenfarben: BRANDS, brandColors … in brands.js (gemeinsam mit Utilization, Analytics, Pre-Booked)
 
@@ -23,9 +23,9 @@ const state = {
   entries: [],
   updated: null,
   weekStart: mondayOf(new Date()),
-  target: store('target') || null,
+  target: null,
   selected: null,
-  open: new Set(store('open') || []),
+  open: new Set(),
   search: '',
   hours: MIN_HOURS,
 };
@@ -33,8 +33,8 @@ const state = {
 // --- Hilfsfunktionen -------------------------------------------------------
 function store(k, v) {
   try {
-    if (v === undefined) return JSON.parse(Yats.preferences.getItem('yats.' + k));
-    Yats.preferences.setItem('yats.' + k, JSON.stringify(v));
+    if (v === undefined) return JSON.parse(localStorage.getItem('mts.' + k));
+    localStorage.setItem('mts.' + k, JSON.stringify(v));
   } catch { return null; }
 }
 function mondayOf(d) {
@@ -59,7 +59,6 @@ const fmtEur = n => n.toLocaleString('de-DE', { style: 'currency', currency: 'EU
 const snap = h => Math.round(h / STEP) * STEP;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const $ = id => document.getElementById(id);
 const editable = e => e.status === 'lokal';
 
@@ -86,7 +85,7 @@ function shortLabel(key) {
   const leaf = leafLabel(p);
   return leaf === p.project ? p.project : `${p.project} › ${leaf}`;
 }
-// Bezeichnung einer Buchung – auch für Konto-Buchungen ohne eindeutiges Ziel
+// Bezeichnung einer Buchung – auch für SAP-Buchungen ohne eindeutiges Ziel
 function entryLabel(e) {
   const p = state.byKey.get(e.target);
   if (p) return shortLabel(e.target);
@@ -112,7 +111,7 @@ function toast(msg, undoable = false) {
 }
 
 // --- Rückgängig (Strg+Z) -------------------------------------------------------
-// Merkt sich den Stand der lokalen Buchungen vor jeder Änderung und Löschvormerkungen für Konto-Buchungen.
+// Merkt sich den Stand der lokalen Buchungen vor jeder Änderung und Löschvormerkungen für SAP-Buchungen.
 const undoStack = [];
 let lastLocal = '[]', lastPush = 0;
 const localJson = () => JSON.stringify(state.entries.filter(editable));
@@ -136,7 +135,7 @@ async function undo() {
     render();
     toast('Rückgängig gemacht');
   } else if (h.type === 'move') {
-    await moveLedger({ id: h.id }, h.from, true, h.fromHours ?? null);
+    await moveSap({ id: h.id }, h.from, true, h.fromHours ?? null);
     toast('Rückgängig gemacht');
   } else if (h.type === 'mark') {
     await markDelete(h.ids, !h.mark, true);
@@ -145,81 +144,101 @@ async function undo() {
 }
 
 // --- Laden / Speichern -----------------------------------------------------
-async function fetchEntries() {
-  const r = await Yats.call('entries');
+let revision;
+async function change(path, options) {
+  const r = await fetch(path, { ...options, headers: { 'Content-Type': 'application/json', 'If-Match': revision } });
+  if (r.status === 409) {
+    saveError = 'Daten geändert. Nicht gespeichert. Seite neu laden.';
+    $('dataWarning').textContent = saveError;
+    document.querySelector('.main').inert = true;
+  }
+  if (r.ok) revision = r.headers.get('etag');
+  return r;
+}
+function showStatus(r) {
+  $('dataWarning').textContent = r.warning || '';
+  document.querySelector('.main').inert = r.readOnly;
+  $('sapSync').hidden = !ui.sapEnabled || r.readOnly;
+}
+async function fetchEntries(stillCurrent = () => true) {
+  const response = await fetch('/api/entries');
+  const r = await response.json();
+  if (!response.ok) throw Error(r.error);
+  if (!stillCurrent()) return false;
+  revision = response.headers.get('etag');
+  showStatus(r);
+  state.projects = r.projects;
+  state.byKey = new Map(r.projects.map(p => [p.key, p]));
+  if (state.target && !state.byKey.has(state.target)) state.target = null;
   state.entries = r.entries;
   state.updated = r.updated;
   state.holidays = r.holidays || {};
   state.calendar = r.calendar || {};
   state.rollApproved = r.rollApproved || {};
-  state.externalSync = r.externalSync === true;
-  lastLocal = localJson(); // Stand von außen (Sync) ist die neue Grundlage
+  lastLocal = localJson(); // Stand von außen (Chat, Sync) ist die neue Grundlage
+  return true;
 }
 
 async function load() {
-  const [projects] = await Promise.all([Yats.call('projects'), fetchEntries()]);
-  const sync = $('ledgerSync');
-  sync.disabled = Yats.external && !state.externalSync;
-  if (Yats.external) {
-    sync.textContent = sync.disabled ? 'Externe CSV' : '⟳ Abgleichen';
-    sync.title = sync.disabled ? 'Nur CSV-Bearbeitung. Kein vollständiger Sync-Adapter.'
-      : 'Zeitkonto abgleichen und Vorschau prüfen. Erst nach Bestätigung übertragen.';
-  }
-  state.projects = projects;
-  state.byKey = new Map(projects.map(p => [p.key, p]));
-  if (state.target && !state.byKey.has(state.target)) state.target = null;
+  await uiReady;
+  await fetchEntries();
   render();
 }
 
-let saveTimer, savePending = false, saveFailed = false, syncing = false;
+let saveTimer, savePending = false, saveError = ''; // solange gespeichert wird, nicht von außen neu laden
+let saveQueue = Promise.resolve(), generation = 0;
 function save(fromUndo = false) {
   if (!fromUndo) rememberLocal();
   clearTimeout(saveTimer);
   savePending = true;
-  saveTimer = setTimeout(async () => {
+  const current = ++generation;
+  saveTimer = setTimeout(() => { saveQueue = saveQueue.then(async () => {
+    if (saveError) { savePending = false; return; }
     try {
-      const result = await Yats.call('save', state.entries.filter(editable));
-      saveFailed = false;
-      if (result.travel) {
-        const travel = new Map(result.travel);
-        for (const e of state.entries) if (travel.has(e.id)) Object.assign(e, travel.get(e.id));
-        renderGrid();
-        renderBar();
-      }
+      const r = await change('/api/entries', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(state.entries.filter(editable)),
+      });
+      if (!r.ok) throw new Error((await r.json()).error || r.status);
+      saveError = '';
     } catch (err) {
-      saveFailed = true;
-      toast('Änderung fehlgeschlagen: ' + err.message);
-    } finally { savePending = false; }
-  }, Yats.demo ? 0 : 250);
+      saveError = 'Speichern fehlgeschlagen: ' + err.message;
+      $('dataWarning').textContent = saveError + ' Bitte neu laden.';
+      toast(saveError);
+    } finally { if (generation === current) savePending = false; }
+  }); }, 250);
 }
 
-// Konto-Buchungen zum Löschen vormerken / Vormerkung aufheben (gelöscht wird erst beim nächsten Übertragen)
+// SAP-Buchungen zum Löschen vormerken / Vormerkung aufheben (gelöscht wird erst beim nächsten Übertragen)
 async function markDelete(ids, mark, fromUndo = false) {
-  const r = await Yats.call('delete', { ids, mark }).catch(err => ({ error: err.message }));
+  const r = await change('/api/sap-delete', { method: 'POST',
+    body: JSON.stringify({ ids, mark }) }).then(x => x.json());
   if (r.error) { toast('Fehler: ' + r.error); return; }
-  if (r.refused && r.refused.length) toast('Schon genehmigt – im Zeitkonto nicht mehr löschbar');
+  if (r.refused && r.refused.length) toast('Schon genehmigt – in SAP nicht mehr löschbar');
   else if (!fromUndo && r.count) {
     undoStack.push({ type: 'mark', ids, mark });
-    toast(mark ? 'Zum Löschen im Zeitkonto vorgemerkt – passiert erst beim nächsten Übertragen' : 'Löschvormerkung aufgehoben', true);
+    toast(mark ? 'Zum Löschen in SAP vorgemerkt – passiert erst beim nächsten Übertragen' : 'Löschvormerkung aufgehoben', true);
   }
   await fetchEntries();
   render();
 }
-// Texte lassen sich vor der Genehmigung ändern.
-const textEditableLedger = e => ['gebucht', 'ändern'].includes(e.status) && e.ledgerNo && ['offen', 'frei'].includes(String(e.ledgerStatus));
-// Textänderung vormerken – passiert erst beim nächsten Übertragen (Update der Konto-Zeile)
-async function markLedgerText(e, patch) {
-  const r = await Yats.call('text', { id: e.id, ...patch }).catch(err => ({ error: err.message }));
+// Texte einer SAP-Buchung lassen sich ändern, solange SAP sie nicht genehmigt hat (auch ohne buchbares Ziel, z. B. Admin alt)
+const textEditableSap = e => ['sap', 'ändern'].includes(e.status) && e.sapNo && ['10', '20'].includes(String(e.sapStatus));
+// Textänderung vormerken – passiert erst beim nächsten Übertragen (Update der SAP-Zeile)
+async function markSapText(e, patch) {
+  const r = await change('/api/sap-text', { method: 'POST',
+    body: JSON.stringify({ id: e.id, ...patch }) }).then(x => x.json());
   if (r.error) { toast('Fehler: ' + r.error); await fetchEntries(); render(); return; }
-  toast(r.status === 'ändern' ? 'Textänderung vorgemerkt – passiert erst beim nächsten Übertragen' : 'Wieder wie im Zeitkonto – keine Änderung vorgemerkt', true);
+  toast(r.status === 'ändern' ? 'Textänderung vorgemerkt – passiert erst beim nächsten Übertragen' : 'Wieder wie in SAP – keine Änderung vorgemerkt', true);
   await fetchEntries();
   render();
 }
-const movableLedger = e => ['gebucht', 'ändern'].includes(e.status) && e.ledgerNo && state.byKey.has(e.target) && ['offen', 'frei'].includes(String(e.ledgerStatus));
-// Konto-Buchung verschieben (anderer Tag) und/oder Dauer ändern – vorgemerkt, passiert erst beim nächsten Übertragen
-async function moveLedger(e, date, fromUndo = false, hours = null, target = null) {
+const movableSap = e => ['sap', 'ändern'].includes(e.status) && e.sapNo && state.byKey.has(e.target) && ['10', '20'].includes(String(e.sapStatus));
+// SAP-Buchung verschieben (anderer Tag) und/oder Dauer ändern – vorgemerkt, passiert erst beim nächsten Übertragen
+async function moveSap(e, date, fromUndo = false, hours = null, target = null) {
   const from = e.date, fromHours = e.hours;
-  const r = await Yats.call('move', { id: e.id, date, hours, target }).catch(err => ({ error: err.message }));
+  const r = await change('/api/sap-move', { method: 'POST',
+    body: JSON.stringify({ id: e.id, date, hours, target }) }).then(x => x.json());
   if (r.error) { toast('Fehler: ' + r.error); return; }
   if (!fromUndo) {
     undoStack.push({ type: 'move', id: e.id, from, fromHours });
@@ -242,8 +261,8 @@ async function moveLedger(e, date, fromUndo = false, hours = null, target = null
 function toggleDelete(e) {
   if (e.status === 'löschen') return markDelete([e.id], false);
   if (e.status === 'ändern') return markDelete([e.id], true); // vorgemerkte Dauer verwerfen und löschen vormerken
-  if (e.status !== 'gebucht' || !e.ledgerNo) { toast('Übertragen, aber noch nicht aus dem Zeitkonto zurück – erst synchronisieren'); return; }
-  if (!['offen', 'frei'].includes(String(e.ledgerStatus))) { toast('Schon genehmigt bzw. Abwesenheit – im Zeitkonto nicht löschbar'); return; }
+  if (e.status !== 'sap' || !e.sapNo) { toast('Übertragen, aber noch nicht aus SAP zurück – erst synchronisieren'); return; }
+  if (!['10', '20'].includes(String(e.sapStatus))) { toast('Schon genehmigt bzw. Abwesenheit – in SAP nicht löschbar'); return; }
   return markDelete([e.id], true);
 }
 
@@ -256,9 +275,9 @@ function render() {
 }
 
 function weekDates() { return DAYS.map((_, i) => addDays(state.weekStart, i)); }
-function weekEntries(dates = weekDates()) {
-  const keys = new Set(dates.map(iso));
-  return state.entries.filter(e => keys.has(e.date));
+function weekEntries() {
+  const dates = new Set(weekDates().map(iso));
+  return state.entries.filter(e => dates.has(e.date));
 }
 
 function renderBar() {
@@ -266,21 +285,21 @@ function renderBar() {
   $('weekLabel').textContent = `KW ${isoWeek(state.weekStart)} · ${dm(state.weekStart)} – ${dm(end)}${end.getFullYear()}`;
   const list = weekEntries();
   const sum = list.reduce((s, e) => s + e.hours, 0);
-  const open = list.filter(e => e.status !== 'gebucht').reduce((s, e) => s + e.hours, 0);
+  const open = list.filter(e => e.status !== 'sap').reduce((s, e) => s + e.hours, 0);
   const target = [0, 1, 2, 3, 4, 5, 6].reduce((t, i) => t + sollOfDate(iso(addDays(state.weekStart, i))).soll, 0);
   $('weekSum').innerHTML = `Woche ${fmtH(sum)} / ${fmtH(target)} h` +
-    (open ? ` · <span class="openmark">${fmtH(open)} h nicht im Zeitkonto</span>` : '');
-  $('weekSum').title = state.updated ? `Stand ${new Date(state.updated).toLocaleString('de-DE')}` : '';
+    (open ? ` · <span class="openmark">${fmtH(open)} h nicht in SAP</span>` : '');
+  $('weekSum').title = state.updated ? `buchungen.csv, Stand ${new Date(state.updated).toLocaleString('de-DE')}` : '';
 }
 
-// Ziele der letzten zwei Wochen (eigene und aus dem Zeitkonto), zuletzt genutzte zuerst, höchstens 10.
+// Ziele der letzten zwei Wochen (eigene und aus SAP), zuletzt genutzte zuerst, höchstens 10.
 // „Genutzt“ = Buchungstag oder – bei eigenen Buchungen – Anlagetag, je nachdem was jünger ist.
 function recentTargets() {
   const since = new Date(); since.setDate(since.getDate() - 14);
   const from = iso(since);
   const last = new Map();
   for (const e of state.entries) {
-    if (!state.byKey.has(e.target) || e.absence > 0) continue;
+    if (!state.byKey.has(e.target) || e.absence > 0 || e.target.endsWith('|' + ui.partTimeRole)) continue;
     const used = [e.date, e.source === 'lokal' ? (e.created || '').slice(0, 10) : ''].sort().pop();
     if (used < from) continue;
     const cur = last.get(e.target);
@@ -347,7 +366,7 @@ function renderTree() {
   html.push(`<div class="group">${words.length ? 'Treffer' : 'Kunden'}</div>`);
 
   const customers = [...new Set(state.projects.map(p => p.customer))]
-    .sort((a, b) => (a.startsWith('Kicherbüro') - b.startsWith('Kicherbüro')) || a.localeCompare(b));
+    .sort((a, b) => (a.startsWith('cbs') - b.startsWith('cbs')) || a.localeCompare(b));
   for (const cust of customers) {
     const custRows = state.projects.filter(p => p.customer === cust && match(p));
     if (!custRows.length) continue;
@@ -393,25 +412,25 @@ function renderGrid() {
   const show = store('showPrev') !== false;
   const pdates = dates.map(d => addDays(d, -7));
   [...dates, ...(show ? pdates : [])].forEach(d => compact(iso(d)));
-  const list = weekEntries(dates);
-  const plist = weekEntries(pdates);
-  const visible = show ? [...list, ...plist] : list;
-  state.hours = Math.max(MIN_HOURS, Math.ceil(visible.reduce((m, e) => Math.max(m, e.start + e.hours), 0)));
+  const list = weekEntries();
+  const pset = new Set(pdates.map(iso));
+  const prevEntries = state.entries.filter(e => pset.has(e.date));
+  const plist = show ? prevEntries : [];
+  const days = weekStats(dates, list);
+  const prevDays = weekStats(pdates, prevEntries);
+  renderFzaBalance([...prevDays, ...days]);
+  state.hours = Math.max(MIN_HOURS, Math.ceil([...list, ...plist].reduce((m, e) => Math.max(m, e.start + e.hours), 0)));
 
-  // Einklappen ändert Raster und Suche, nicht den Zeitraum der Balance.
-  const current = weekStats(dates, list);
-  const previous = weekStats(pdates, plist);
-  renderFzaBalance([...previous, ...current]);
-  $('dayHeads').innerHTML = `<div class="kw">KW ${isoWeek(dates[0])}${weekUtilHtml(current)}</div>` + headsHtml(current);
+  $('dayHeads').innerHTML = `<div class="kw">KW ${isoWeek(dates[0])}${weekUtilHtml(days)}</div>` + headsHtml(days);
   $('grid').innerHTML = gridHtml(dates, list, state.hours);
 
   $('prevHeads').className = 'grid heads prevheads' + (show ? '' : ' off');
-  $('prevHeads').innerHTML = `<div class="kw toggle" title="Vorwoche ein-/ausblenden">${show ? '▾' : '▸'} KW ${isoWeek(pdates[0])}${show ? weekUtilHtml(previous) : ''}</div>`
-    + (show ? headsHtml(previous) : '<div class="day toggle muted" style="grid-column: 2 / -1">Vorwoche einblenden</div>');
+  $('prevHeads').innerHTML = `<div class="kw toggle" title="Vorwoche ein-/ausblenden">${show ? '▾' : '▸'} KW ${isoWeek(pdates[0])}${show ? weekUtilHtml(prevDays) : ''}</div>`
+    + (show ? headsHtml(prevDays) : '<div class="day toggle muted" style="grid-column: 2 / -1">Vorwoche einblenden</div>');
   $('gridPrev').innerHTML = show ? gridHtml(pdates, plist, state.hours) : '';
 
   const words = findWords();
-  const hits = words.length ? visible.filter(e => findHit(e, words)) : [];
+  const hits = words.length ? [...list, ...plist].filter(e => findHit(e, words)) : [];
   $('findCount').textContent = words.length ? `${hits.length} Treffer · ${fmtH(hits.reduce((s, e) => s + e.hours, 0))} h` : '';
   $('find').classList.toggle('nohit', words.length > 0 && !hits.length);
 }
@@ -421,7 +440,7 @@ const findWords = () => String(state.find || '').toLowerCase().split(/\s+/).filt
 function findHit(e, words) {
   const p = state.byKey.get(e.target) || {};
   const hay = [entryLabel(e), e.customer, p.customer, e.project, p.project, e.assignment, p.assignment, e.role, p.role,
-    e.kind, e.location, e.descInvoice, e.descInternal, e.ledgerNo && e.ledgerNo.replace(/^0+/, ''), e.status]
+    e.kind, e.location, e.descInvoice, e.descInternal, e.sapNo && e.sapNo.replace(/^0+/, ''), e.status]
     .filter(Boolean).join(' ').toLowerCase();
   return words.every(w => hay.includes(w));
 }
@@ -432,22 +451,23 @@ function findCls(e) {
 
 // Kennzahlen eines Tages wie in der Auswertung (lib/analysis.js):
 //   Billable-Quote (fakturiert + Reise) / (Soll − Abwesenheit), Soll 8 h je Werktag (Feiertage 0 bzw. 4 h) minus Teilzeit;
-//   FZA-Balance: fakturiert + Kundenreise über dem Soll abzüglich genommenem Freizeitausgleich;
+//   FZV = fakturiert + Reise über dem Soll, FZA = Buchung „FZA“ (zählt wie Abwesenheit);
 //   Rollstunden an freien Tagen (Soll 0): fakturiert + internationale Reise (höchstens 8 h). Künftige Tage: Quote „–“.
 const UTIL_GOOD = 0.8; // ab dieser Quote grün
 const TRAVEL_CAP = 8;
-// Vorausbuchung: FORECAST im internen oder Rechnungstext (wie lib/forecast.js) – zählt nicht für FZA und Rollstunden
+// Vorausbuchung: FORECAST im internen oder Rechnungstext (wie lib/forecast.js) – zählt nicht in FZV und Rollstunden
 const isForecast = e => /\bFORECAST\b/.test(e.descInternal || '') || /\bFORECAST\b/.test(e.descInvoice || '');
 const hasFzaText = e => /^\s*FZA\b/i.test(e.descInvoice || '');
+// Reise auf Kundenkosten: Kundenauftrag (Projekt „C-…“); ohne Ziel: Kunde außerhalb von cbs. Interne Reise („I-…“) zählt nicht.
 const isCustomerTravel = e => {
-  if (e.customerTravel != null) return e.customerTravel;
   const id = String(e.target || '').split('|')[0];
-  return id ? !id.startsWith('BÜRO-') : !/^Kicherbüro\b/i.test(e.customer || '');
+  return id ? !id.startsWith('I-') : !/^cbs\b/i.test(e.customer || '');
 };
-const isIntlTravel = e => e.intlTravel ?? (/^Ausland$/i.test(e.location || '')
-  || /\b(international|Flug|flight)\b/i.test(`${e.descInvoice || ''} ${e.descInternal || ''}`));
+const isIntlTravel = e => /^others$/i.test(e.location || '')
+  || `${e.descInvoice || ''} ${e.descInternal || ''}`.toLowerCase().split(/\W+/)
+    .some(w => ui.travelKeywords.some(term => w === term.toLowerCase()));
 function sollOfDate(date) {
-  const cal = (state.calendar || {})[date]; // Soll laut Arbeitskalender (beim Sync abgeglichen)
+  const cal = (state.calendar || {})[date]; // Soll laut SAP-Kalender (beim Sync abgeglichen)
   if (cal) return { soll: cal.soll, holiday: cal.holiday || '' };
   const wd = (new Date(date + 'T00:00:00Z').getUTCDay() + 6) % 7;
   const hol = (state.holidays || {})[date];
@@ -457,7 +477,7 @@ function utilOf(date, day) {
   const s = sollOfDate(date);
   let soll = s.soll;
   const u = { date, holiday: s.holiday, future: date > iso(new Date()), free: !soll, soll: 0, billed: 0, absence: 0, base: 0,
-    fzaBalance: 0, roll: 0, approved: (state.rollApproved || {})[date] || 0 };
+    fzv: 0, fza: 0, roll: 0, approved: (state.rollApproved || {})[date] || 0 };
   let teilzeit = 0, intl = 0, forecast = 0;
   for (const e of day) {
     const kind = ['fakturiert', 'nicht fakturiert', undefined, ''].includes(e.kind) ? (e.billable ? 'fakturiert' : 'nicht fakturiert') : e.kind;
@@ -466,7 +486,7 @@ function utilOf(date, day) {
       else if (kind === 'Reise' && isIntlTravel(e)) intl += e.hours;
       continue;
     }
-    if (kind === 'nicht fakturiert' && hasFzaText(e)) { u.fzaBalance -= e.hours; u.absence += e.hours; }
+    if (kind === 'nicht fakturiert' && hasFzaText(e)) { u.fza += e.hours; u.absence += e.hours; }
     else if (kind === 'fakturiert' || (kind === 'Reise' && isCustomerTravel(e))) { u.billed += e.hours; if (kind === 'fakturiert' && isForecast(e)) forecast += e.hours; }
     else if (kind === 'Teilzeit') teilzeit += e.hours;
     else if (kind !== 'nicht fakturiert' && kind !== 'Reise') u.absence += e.hours; // interne Reise: wie nicht fakturiert
@@ -476,11 +496,12 @@ function utilOf(date, day) {
   u.soll = soll = Math.max(0, soll - teilzeit);
   u.absence = Math.min(u.absence, soll);
   u.base = soll - u.absence;
-  if (soll) u.fzaBalance += Math.max(0, u.billed - forecast - u.base);
+  if (soll) u.fzv = Math.max(0, u.billed - forecast - u.base);
   return u;
 }
 const pct = (num, den) => `${Math.round(num / den * 100)} %`;
 const utilCls = (num, den) => (num / den >= UTIL_GOOD ? 'good' : '');
+const signed = (n, sign) => `${n < 0 ? '−' : sign}${fmtH(Math.abs(n))}`;
 
 function weekStats(dates, list) {
   return dates.map(d => {
@@ -493,12 +514,12 @@ function weekStats(dates, list) {
 function renderFzaBalance(days) {
   const start = days[0].d, end = days.at(-1).d;
   const startYear = start.getFullYear() === end.getFullYear() ? '' : start.getFullYear();
-  const total = days.reduce((sum, { util }) => sum + util.fzaBalance, 0);
+  const total = days.reduce((sum, { util }) => sum + util.fzv - util.fza, 0);
   const hours = Math.round(total * 100) / 100;
   const period = $('fzaPeriod');
   const range = `${dm(start)}${startYear} – ${dm(end)}${end.getFullYear()}`;
   const value = $('fzaValue');
-  const text = `${hours > 0 ? '+' : hours < 0 ? '−' : ''}${fmtH(Math.abs(hours))} h`;
+  const text = `${signed(hours, hours > 0 ? '+' : '')} h`;
   if (period.textContent !== range) period.textContent = range;
   if (value.textContent !== text) {
     value.textContent = text;
@@ -522,12 +543,12 @@ function headsHtml(days) {
   return days.map(({ d, day, util: u }, i) => {
     const date = u.date;
     const sum = day.reduce((s, e) => s + e.hours, 0);
-    const open = day.filter(e => e.status !== 'gebucht').reduce((s, e) => s + e.hours, 0);
-    // Soll des Tages laut Arbeitskalender (z. B. Heiligabend/Silvester 4 h); abweichend von 8 h als „x / Soll h“
+    const open = day.filter(e => e.status !== 'sap').reduce((s, e) => s + e.hours, 0);
+    // Soll des Tages laut SAP-Kalender (z. B. Heiligabend/Silvester 4 h); abweichend von 8 h als „x / Soll h“
     const target = sollOfDate(date).soll;
     const hCls = !target ? '' : sum > target ? 'over' : (sum === target ? 'ok' : '');
-    const parts = [`<span class="h ${hCls}" title="Soll laut Arbeitskalender: ${fmtH(target)} h">${fmtH(sum)}${target && target !== SOLL ? ` / ${fmtH(target)}` : ''} h</span>`];
-    if (open && open !== sum) parts.push(`<span class="openmark" title="noch nicht im Zeitkonto">${fmtH(open)} offen</span>`);
+    const parts = [`<span class="h ${hCls}" title="Soll laut SAP-Kalender: ${fmtH(target)} h">${fmtH(sum)}${target && target !== SOLL ? ` / ${fmtH(target)}` : ''} h</span>`];
+    if (open && open !== sum) parts.push(`<span class="openmark" title="noch nicht in SAP">${fmtH(open)} offen</span>`);
     if (u.free) {
       if (u.holiday) parts.push(`<span class="muted" title="${esc(u.holiday)}">Feiertag</span>`);
       if (u.roll) {
@@ -551,7 +572,7 @@ function gridHtml(dates, list, nHours) {
   hours.push('</div>');
   const cols = dates.map((d, i) => {
     const date = iso(d);
-    const target = sollOfDate(date).soll; // Soll laut Arbeitskalender: hell bis zum Soll, Linie am Soll-Ende
+    const target = sollOfDate(date).soll; // Soll laut SAP-Kalender: hell bis zum Soll, Linie am Soll-Ende
     const slots = Array.from({ length: nHours }, (_, h) =>
       `<div class="slot ${h < target ? 'soll' : 'extra'}${target && h === target ? ' eight' : ''}"></div>`).join('');
     const blocks = list.filter(e => e.date === date).map(e => blockHtml(e)).join('');
@@ -562,9 +583,9 @@ function gridHtml(dates, list, nHours) {
 
 function statusMark(e) {
   if (e.status === 'übertragen') return `<span class="mark sent" title="${STATUS_TEXT['übertragen']}">⇢</span>`;
-  if (e.status === 'gebucht') return '';
+  if (e.status === 'sap') return '';
   if (e.status === 'löschen') return `<span class="mark del" title="${STATUS_TEXT['löschen']}">✕</span>`;
-  if (e.status === 'ändern') return `<span class="mark chg" title="${STATUS_TEXT['ändern']}${Math.abs(e.ledgerHours - e.hours) > 1e-9 ? ` (im Zeitkonto ${fmtH(e.ledgerHours)} h)` : ''}${e.ledgerTexts ? ' (Text geändert)' : ''}">↕</span>`;
+  if (e.status === 'ändern') return `<span class="mark chg" title="${STATUS_TEXT['ändern']}${Math.abs(e.sapHours - e.hours) > 1e-9 ? ` (in SAP ${fmtH(e.sapHours)} h)` : ''}${e.sapTexts ? ' (Text geändert)' : ''}">↕</span>`;
   return e.descInvoice ? '' : '<span class="warn" title="Beschreibung (Rechnung) fehlt"></span>';
 }
 
@@ -572,14 +593,14 @@ function blockHtml(e) {
   const tall = e.hours >= 1;
   const ro = !editable(e);
   const sub = e.descInvoice || entrySub(e);
-  const roCls = e.status === 'gebucht' ? 'gebucht' : e.status === 'löschen' ? 'gebucht del' : e.status === 'ändern' ? 'gebucht chg' : 'sent';
+  const roCls = e.status === 'sap' ? 'sap' : e.status === 'löschen' ? 'sap del' : e.status === 'ändern' ? 'sap chg' : 'sent';
   return `<div class="blk${ro ? ' ro ' + roCls : ''}${e.id === state.selected ? ' sel' : ''}${findCls(e)}" data-id="${esc(e.id)}"
     style="top:${e.start * HOUR_PX}px;height:${e.hours * HOUR_PX - 2}px;${styleOf(entryColors(e))}"
     title="${esc(entryLabel(e))} · ${fmtH(e.hours)} h\n${STATUS_TEXT[e.status]}${e.descInvoice ? '\n' + esc(e.descInvoice) : ''}">
     ${statusMark(e)}
     <div class="t">${esc(entryTitle(e))} · ${fmtH(e.hours)} h</div>
     ${tall ? `<div class="h">${esc(sub.split('\n')[0])}</div>` : ''}
-    ${!ro || movableLedger(e) ? '<div class="grip"></div>' : ''}</div>`;
+    ${!ro || movableSap(e) ? '<div class="grip"></div>' : ''}</div>`;
 }
 
 // Symbole der Detail-Knöpfe (Text kommt per Mouse-Over)
@@ -603,13 +624,13 @@ function renderDetail() {
   $('detailHead').textContent = `Details · ${wd} ${dm(d)}`;
   const local = editable(e);
   const p = state.byKey.get(e.target);
-  // Stunden: lokal direkt, Konto-Buchung als vorgemerkte Dauer-Änderung, sonst nur ansehen
-  const hoursEditable = local || (movableLedger(e) && e.status !== 'löschen');
-  const statusCls = { lokal: 'lokal', 'übertragen': 'sent', gebucht: 'gebucht', 'löschen': 'del', 'ändern': 'chg' }[e.status];
-  const statusTxt = { lokal: 'lokal – noch nicht im Zeitkonto', 'übertragen': 'übertragen, wartet auf den Abgleich', gebucht: 'im Zeitkonto gebucht',
+  // Stunden: lokal direkt, SAP-Buchung als vorgemerkte Dauer-Änderung, sonst nur ansehen
+  const hoursEditable = local || (movableSap(e) && e.status !== 'löschen');
+  const statusCls = { lokal: 'lokal', 'übertragen': 'sent', sap: 'sap', 'löschen': 'del', 'ändern': 'chg' }[e.status];
+  const statusTxt = { lokal: 'lokal – noch nicht in SAP', 'übertragen': 'übertragen, wartet auf SAP', sap: 'in SAP gebucht',
     'löschen': 'Löschen vorgemerkt', 'ändern': 'Änderung vorgemerkt' }[e.status];
-  const textEdit = !local && textEditableLedger(e);
-  const ledgerTxt = e.ledgerNo ? `Nr. ${e.ledgerNo.replace(/^0+/, '')}${e.ledgerStatus ? ' · ' + (BOOKING_STATUS[e.ledgerStatus] || 'Status ' + e.ledgerStatus) : ''}` : '';
+  const textEdit = !local && textEditableSap(e);
+  const sapTxt = e.sapNo ? `Nr. ${e.sapNo.replace(/^0+/, '')}${e.sapStatus ? ' · ' + (SAP_STATUS[e.sapStatus] || 'Status ' + e.sapStatus) : ''}` : '';
   const customer = (p && p.customer) || e.customer || '';
   const project = (p && p.project) || e.project || '';
   const assignment = (p && p.assignment) || e.assignment || '';
@@ -638,18 +659,18 @@ function renderDetail() {
         <span>h</span><button type="button" data-step="0.25" title="¼ h mehr">+</button></div>`
     : v(`${fmtH(e.hours)} h`);
   let note = '';
-  if (e.status === 'ändern' && Math.abs(e.ledgerHours - e.hours) > 1e-9) note = `<span class="note">im Zeitkonto noch ${fmtH(e.ledgerHours)} h – wird beim Übertragen geändert</span>`;
+  if (e.status === 'ändern' && Math.abs(e.sapHours - e.hours) > 1e-9) note = `<span class="note">in SAP noch ${fmtH(e.sapHours)} h – wird beim Übertragen geändert</span>`;
   else if (!local && hoursEditable) note = '<span class="note" style="color:var(--muted)">Änderung wird bis zum Übertragen vorgemerkt</span>';
   let action = '';
   if (local) action = `<button id="dDel" class="danger" title="Block löschen (Entf)" aria-label="Löschen">${ICON.trash}</button>`;
   else if (e.status === 'löschen') action = `<button id="dUndel" title="Löschvormerkung aufheben" aria-label="Löschvormerkung aufheben">${ICON.restore}</button>`;
-  else if (e.status !== 'übertragen' && e.ledgerNo && ['offen', 'frei'].includes(String(e.ledgerStatus))) action = `<button id="dDelLedger" class="danger" title="Im Zeitkonto löschen (vormerken – passiert beim nächsten Übertragen)" aria-label="Im Zeitkonto löschen">${ICON.trash}</button>`;
+  else if (e.status !== 'übertragen' && e.sapNo && ['10', '20'].includes(String(e.sapStatus))) action = `<button id="dDelSap" class="danger" title="In SAP löschen (vormerken – passiert beim nächsten Übertragen)" aria-label="In SAP löschen">${ICON.trash}</button>`;
 
   box.innerHTML = `
     <div class="card" style="${p ? styleFor(e.target) : styleOf(entryColors(e))}">
       <div class="ttl">${esc(title)}</div>
       <div class="sub">${esc([shortCustomer(customer), project && project !== title ? project : ''].filter(Boolean).join(' › '))}</div>
-      <div class="meta"><span class="status ${statusCls}" title="${esc(STATUS_TEXT[e.status])}">${statusTxt}</span>${ledgerTxt ? `<span>${esc(ledgerTxt)}</span>` : ''}</div>
+      <div class="meta"><span class="status ${statusCls}" title="${esc(STATUS_TEXT[e.status])}">${statusTxt}</span>${sapTxt ? `<span>${esc(sapTxt)}</span>` : ''}</div>
     </div>
     <div class="form">
       ${k('Datum')}${v(`${wd} ${dm(d)}${d.getFullYear()}`)}
@@ -661,14 +682,14 @@ function renderDetail() {
       ${k('Rechnung', true)}${local || textEdit
         ? `<textarea id="dInv" rows="3" class="${e.descInvoice ? '' : 'missing'}" placeholder="Beschreibung für die Rechnung (Pflicht)">${esc(e.descInvoice)}</textarea>`
         : v(e.descInvoice, true)}
-      ${e.ledgerTexts && e.ledgerTexts[0] !== (e.descInvoice || '') ? `<span></span><span class="note">im Zeitkonto noch „${esc(e.ledgerTexts[0])}“ – wird beim Übertragen geändert</span>` : ''}
+      ${e.sapTexts && e.sapTexts[0] !== (e.descInvoice || '') ? `<span></span><span class="note">in SAP noch „${esc(e.sapTexts[0])}“ – wird beim Übertragen geändert</span>` : ''}
       ${k('Intern')}${local || textEdit ? `<input type="text" id="dInt" placeholder="z. B. Ticket" value="${esc(e.descInternal)}">` : v(e.descInternal)}
-      ${e.ledgerTexts && e.ledgerTexts[1] !== (e.descInternal || '') ? `<span></span><span class="note">im Zeitkonto noch „${esc(e.ledgerTexts[1] || '–')}“</span>` : ''}
-      ${textEdit && !e.ledgerTexts ? '<span></span><span class="note" style="color:var(--muted)">Textänderung wird bis zum Übertragen vorgemerkt</span>' : ''}
+      ${e.sapTexts && e.sapTexts[1] !== (e.descInternal || '') ? `<span></span><span class="note">in SAP noch „${esc(e.sapTexts[1] || '–')}“</span>` : ''}
+      ${textEdit && !e.sapTexts ? '<span></span><span class="note" style="color:var(--muted)">Textänderung wird bis zum Übertragen vorgemerkt</span>' : ''}
     </div>
     <div class="actions">
       ${copyable(e) ? `<button id="dCopy" title="Kopieren nach einem anderen Tag (auch Rechtsklick auf den Block)" aria-label="Kopieren">${ICON.copy}</button>` : ''}
-      ${retargetable(e) ? `<button id="dRetarget" title="${local ? 'Auf ein anderes Projekt umbuchen' : 'Auf ein anderes Projekt umbuchen – Konto-Zeile wird beim Übertragen gelöscht und auf dem neuen Projekt neu angelegt'}" aria-label="Umbuchen">${ICON.rebook}</button>` : ''}
+      ${retargetable(e) ? `<button id="dRetarget" title="${local ? 'Auf ein anderes Projekt umbuchen' : 'Auf ein anderes Projekt umbuchen – SAP-Zeile wird beim Übertragen gelöscht und auf dem neuen Projekt neu angelegt'}" aria-label="Umbuchen">${ICON.rebook}</button>` : ''}
       ${action}
     </div>`;
 
@@ -686,7 +707,7 @@ function renderDetail() {
       inp.value = fmtH(h);
       if (Math.abs(h - e.hours) < 1e-9) return;
       if (local) { upd({ hours: h }); keepSelectedVisible(); }
-      else moveLedger(e, e.date, false, h); // Konto-Buchung: Dauer-Änderung vormerken
+      else moveSap(e, e.date, false, h); // SAP-Buchung: Dauer-Änderung vormerken
     };
     inp.onchange = () => apply(inp.value);
     inp.onkeydown = ev => { if (ev.key === 'Enter') { apply(inp.value); inp.select(); } };
@@ -696,43 +717,44 @@ function renderDetail() {
     });
   }
   if (local) {
-    const updateText = patch => {
-      const fza = hasFzaText(e), forecast = isForecast(e);
-      upd(patch, false);
-      if (fza !== hasFzaText(e) || forecast !== isForecast(e)) renderGrid();
-    };
     $('dLoc').onchange = ev => upd({ location: ev.target.value }, false);
     $('dBill').onchange = ev => upd({ billable: ev.target.checked });
     $('dInv').oninput = ev => {
+      const fza = hasFzaText(e), forecast = isForecast(e);
       ev.target.classList.toggle('missing', !ev.target.value.trim());
-      updateText({ descInvoice: ev.target.value });
+      upd({ descInvoice: ev.target.value }, false);
+      if (fza !== hasFzaText(e) || forecast !== isForecast(e)) renderGrid();
     };
     $('dInv').onchange = () => renderGrid();
-    $('dInt').oninput = ev => updateText({ descInternal: ev.target.value });
+    $('dInt').oninput = ev => {
+      const forecast = isForecast(e);
+      upd({ descInternal: ev.target.value }, false);
+      if (forecast !== isForecast(e)) renderGrid();
+    };
     $('dDel').onclick = () => removeSelected();
   }
   if (textEdit) {
-    // Konto-Buchung: Text erst beim Verlassen des Feldes vormerken (nicht bei jedem Tastendruck)
+    // SAP-Buchung: Text erst beim Verlassen des Feldes vormerken (nicht bei jedem Tastendruck)
     $('dInv').oninput = ev => ev.target.classList.toggle('missing', !ev.target.value.trim());
     $('dInv').onchange = ev => {
       if (!ev.target.value.trim()) { toast('Rechnungstext darf nicht leer sein'); ev.target.value = e.descInvoice; return; }
-      if (ev.target.value !== e.descInvoice) markLedgerText(e, { descInvoice: ev.target.value });
+      if (ev.target.value !== e.descInvoice) markSapText(e, { descInvoice: ev.target.value });
     };
-    $('dInt').onchange = ev => { if (ev.target.value !== (e.descInternal || '')) markLedgerText(e, { descInternal: ev.target.value }); };
+    $('dInt').onchange = ev => { if (ev.target.value !== (e.descInternal || '')) markSapText(e, { descInternal: ev.target.value }); };
   }
   if ($('dCopy')) $('dCopy').onclick = ev => { const r = ev.currentTarget.getBoundingClientRect(); openCopyMenu(e, r.left, r.bottom + 4); };
   if ($('dUndel')) $('dUndel').onclick = () => toggleDelete(e);
-  if ($('dDelLedger')) $('dDelLedger').onclick = () => toggleDelete(e);
+  if ($('dDelSap')) $('dDelSap').onclick = () => toggleDelete(e);
   if ($('dRetarget')) $('dRetarget').onclick = ev => { const r = ev.currentTarget.getBoundingClientRect(); openRetargetMenu(e, r.left, r.bottom + 4); };
 }
 
 // --- Umbuchen auf ein anderes Projekt -------------------------------------------------
-// Lokal: Block einfach umhängen. Konto-Buchung: wie Verschieben – Konto-Zeile löschen vormerken + lokale Kopie auf dem neuen Ziel.
-const retargetable = e => e && (editable(e) || (movableLedger(e) && e.status !== 'löschen'));
+// Lokal: Block einfach umhängen. SAP-Buchung: wie Verschieben – SAP-Zeile löschen vormerken + lokale Kopie auf dem neuen Ziel.
+const retargetable = e => e && (editable(e) || (movableSap(e) && e.status !== 'löschen'));
 function retargetEntry(e, key) {
   const np = state.byKey.get(key);
   if (!np || key === e.target) return;
-  if (!editable(e)) { moveLedger(e, e.date, false, null, key); return; }
+  if (!editable(e)) { moveSap(e, e.date, false, null, key); return; }
   Object.assign(e, { target: key, projectId: np.projectId, project: np.project, customer: np.customer,
     location: np.locations.includes(e.location) ? e.location : defaultLocation(np),
     billable: np.billable && (e.billable || !np.unbillable) });
@@ -748,7 +770,7 @@ function openRetargetMenu(e, x, y) {
   m.innerHTML = `<div class="ctxhead">Umbuchen auf</div>
     <input type="search" class="rtsearch" placeholder="Projekt suchen">
     <div class="rtlist"></div>
-    <div class="ctxhint muted">${editable(e) ? 'Block wird umgehängt' : 'Konto-Zeile wird beim Übertragen gelöscht und neu angelegt'}</div>`;
+    <div class="ctxhint muted">${editable(e) ? 'Block wird umgehängt' : 'SAP-Zeile wird beim Übertragen gelöscht und neu angelegt'}</div>`;
   document.body.appendChild(m);
   const first = [...new Set([state.target, ...recentTargets()].filter(k => k && k !== e.target && state.byKey.has(k)))];
   const label = k => { const p = state.byKey.get(k); return `${shortCustomer(p.customer)} · ${shortLabel(k)}`; };
@@ -891,7 +913,7 @@ onGrids('auxclick', ev => {
   ev.preventDefault();
   const e = state.entries.find(x => x.id === blk.dataset.id);
   if (!e) return;
-  if (!editable(e)) { select(e.id); toggleDelete(e); return; } // Konto-Block: Löschen vormerken / aufheben
+  if (!editable(e)) { select(e.id); toggleDelete(e); return; } // SAP-Block: Löschen vormerken / aufheben
   state.selected = e.id;
   removeSelected();
 });
@@ -978,12 +1000,12 @@ onGrids('pointerdown', ev => {
     const e = state.entries.find(x => x.id === blk.dataset.id);
     select(e.id);
     if (!editable(e)) {
-      // Konto-Buchung mit buchbarem Ziel: auf einen anderen Tag ziehen = Verschieben vormerken
-      if (movableLedger(e)) {
+      // SAP-Buchung mit buchbarem Ziel: auf einen anderen Tag ziehen = Verschieben vormerken
+      if (movableSap(e)) {
         const ghost = blk.cloneNode(true);
         ghost.classList.add('ghost');
         // untere Kante = Dauer ändern, sonst verschieben
-        const mode = ev.target.classList.contains('grip') ? 'ledgerresize' : 'ledgermove';
+        const mode = ev.target.classList.contains('grip') ? 'sapresize' : 'sapmove';
         drag = { mode, e, blk: ghost, from: e.date, date: e.date, hours: e.hours, offset: hourAt(col, ev.clientY) - e.start, moved: false,
           x: ev.clientX, y: ev.clientY };
         col.appendChild(ghost);
@@ -1038,7 +1060,7 @@ onGrids('pointermove', ev => {
     drag.moved = true;
     return;
   }
-  if (drag.mode === 'ledgerresize') {
+  if (drag.mode === 'sapresize') {
     const end = clamp(snap(hourAt(blk.parentElement, ev.clientY)), e.start + STEP, 24);
     drag.hours = end - e.start;
     blk.style.height = drag.hours * HOUR_PX - 2 + 'px';
@@ -1046,7 +1068,7 @@ onGrids('pointermove', ev => {
     drag.moved = true;
     return;
   }
-  if (drag.mode === 'ledgermove') {
+  if (drag.mode === 'sapmove') {
     const col = colAt(ev.clientX, ev.clientY) || blk.parentElement;
     if (blk.parentElement !== col) col.appendChild(blk);
     blk.style.top = Math.max(0, hourAt(col, ev.clientY) - drag.offset) * HOUR_PX + 'px';
@@ -1091,14 +1113,14 @@ onGrids('pointerup', ev => {
     else openCopyMenu(d.e, ev.clientX, ev.clientY);
     return;
   }
-  if (d.mode === 'ledgermove') {
+  if (d.mode === 'sapmove') {
     d.blk.remove();
-    if (d.moved && d.date !== d.from) moveLedger(d.e, d.date);
+    if (d.moved && d.date !== d.from) moveSap(d.e, d.date);
     return;
   }
-  if (d.mode === 'ledgerresize') {
+  if (d.mode === 'sapresize') {
     d.blk.remove();
-    if (d.moved && Math.abs(d.hours - d.e.hours) > 1e-9) moveLedger(d.e, d.e.date, false, d.hours);
+    if (d.moved && Math.abs(d.hours - d.e.hours) > 1e-9) moveSap(d.e, d.e.date, false, d.hours);
     return;
   }
   if (d.mode === 'create') {
@@ -1135,10 +1157,8 @@ $('tree').addEventListener('click', ev => {
   if (node.dataset.open) {
     const k = node.dataset.open;
     state.open.has(k) ? state.open.delete(k) : state.open.add(k);
-    store('open', [...state.open]);
   } else if (node.dataset.key) {
     state.target = node.dataset.key;
-    store('target', state.target);
   }
   renderTree();
   renderDetail();
@@ -1188,9 +1208,10 @@ $('prevHeads').addEventListener('click', ev => {
   renderGrid();
 });
 
-$('openAnalysis').onclick = () => window.open('auswertung.html', 'yatsAuswertung');
-$('openAnalytics').onclick = () => window.open('analytics.html', 'yatsAnalytics');
-$('openBudget').onclick = () => window.open('budget.html', 'yatsBudget');
+$('sapHistory').onclick = () => window.open('verlauf.html', 'mtsVerlauf');
+$('openAnalysis').onclick = () => window.open('auswertung.html', 'mtsAuswertung');
+$('openAnalytics').onclick = () => window.open('analytics.html', 'mtsAnalytics');
+$('openBudget').onclick = () => window.open('budget.html', 'mtsBudget');
 
 // Suche: Freitext über die angezeigten Wochen – passende Buchungen hervorheben, der Rest wird blass
 $('find').addEventListener('input', ev => { state.find = ev.target.value; renderGrid(); });
@@ -1202,7 +1223,7 @@ $('next').onclick = () => goWeek(1);
 $('today').onclick = () => goWeek(0);
 
 document.addEventListener('keydown', ev => {
-  if (syncing) return;
+  if ($('sapBusy').open) return;
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   if (ev.altKey && ev.key === 'ArrowLeft') { goWeek(-1); ev.preventDefault(); }
   else if (ev.altKey && ev.key === 'ArrowRight') { goWeek(1); ev.preventDefault(); }
@@ -1222,120 +1243,166 @@ document.addEventListener('keydown', ev => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'f') { $('find').focus(); $('find').select(); ev.preventDefault(); }
 });
 
-// Wenn die Tabelle von außen geändert wurde (Konto-Import): beim Zurückkehren ins Fenster neu laden
-window.addEventListener('focus', async () => {
-  if (drag || syncing || savePending || document.activeElement.tagName === 'INPUT') return;
-  const before = state.updated;
-  await fetchEntries().catch(() => null);
-  if (state.updated !== before) {
-    if (!state.entries.some(e => e.id === state.selected)) state.selected = null;
-    render();
-  }
-});
+let checking = false;
+async function refreshExternal() {
+  const idle = () => revision && !drag && !savePending && !saveError && !$('sapSync').disabled &&
+    !document.hidden && !document.activeElement?.matches('input,textarea,[contenteditable]');
+  if (checking || !idle()) return;
+  checking = true;
+  try {
+    const r = await fetch('/api/status');
+    const status = await r.json();
+    if (!r.ok) throw Error(status.error);
+    if (!idle()) return;
+    showStatus(status);
+    if (r.headers.get('etag') !== revision) {
+      const before = revision;
+      if (!await fetchEntries(() => idle() && revision === before)) return;
+      undoStack.length = 0;
+      state.selected = null;
+      render();
+    }
+  } catch (e) { $('dataWarning').textContent = e.message; }
+  finally { checking = false; }
+}
+window.addEventListener('focus', refreshExternal);
+window.setInterval?.(refreshExternal, 5000);
 $('toast').addEventListener('click', () => { if ($('toast').classList.contains('undo')) { $('toast').classList.remove('show'); undo(); } });
 
-function ledgerDialog(title, html, ask = false, okText = 'OK') {
-  const d = $('ledgerDlg');
-  $('ledgerDlgTitle').textContent = title;
-  $('ledgerDlgBody').innerHTML = html;
-  $('ledgerDlgCancel').hidden = !ask;
-  $('ledgerDlgOk').textContent = okText;
+// --- SAP-Sync und lokales Protokoll ---
+function confirmShutdown(html) {
+  const d = $('sapDlg');
+  $('sapDlgBody').innerHTML = html;
   d.returnValue = '';
   d.showModal();
   return new Promise(resolve => d.addEventListener('close', () => resolve(d.returnValue === 'ok'), { once: true }));
 }
-const ledgerH = h => String(h).replace('.', ',') + ' h';
-const ledgerD = d => d.slice(8, 10) + '.' + d.slice(5, 7) + '.';
-function ledgerLine(r) {
-  const what = r.delete ? `<b>Löschen</b> ${esc(r.label || r.ledger || '')} · ${ledgerH(r.hours)}`
-    : r.update ? `<b>Ändern</b> ${esc(r.label || '')} · ${r.ledgerHours != null && r.ledgerHours !== r.hours ? ledgerH(r.ledgerHours) + ' → ' : ''}${ledgerH(r.hours)}`
-    : `${esc(r.ledger || r.target)}${r.ledger ? '' : ' · ' + ledgerH(r.hours)}${r.text ? ' · „' + esc(r.text.split('\n')[0]) + '“' : ''}`;
-  const state = r.problems && r.problems.length ? `<div class="ledger-bad">${esc(r.problems.join(' · '))}</div>`
-    : r.ok === false ? `<div class="ledger-bad">${esc(r.errorMsg || 'Fehler')}</div>`
-    : r.ok ? `<div class="ledger-ok">✓ Belegnr. ${esc(String(r.counter || r.ledgerNo || '').replace(/^0+/, ''))}</div>` : '';
-  return `<li><span class="ledger-date">${ledgerD(r.date)}</span> ${what}${state}</li>`;
+async function sapCall(path, body = {}) {
+  const r = await change(path, { method: 'POST', body: JSON.stringify(body) });
+  const j = await r.json().catch(() => { throw new Error('Ungültige Serverantwort (HTTP ' + r.status + ')'); });
+  if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  return j;
 }
-function ledgerSyncText(s) {
-  const t = { newLedger: 0, deleted: 0, matched: 0 };
+const sapD = d => d.slice(8, 10) + '.' + d.slice(5, 7) + '.';
+function sapSyncText(s) {
+  const t = { newSap: 0, deleted: 0, matched: 0 };
   for (const r of s.results) for (const k in t) t[k] += r[k] || 0;
-  return `Aus dem Zeitkonto gelesen (${ledgerD(s.from)}–${ledgerD(s.to)}): ${t.matched} abgeglichen` +
-    (t.newLedger ? `, ${t.newLedger} neu` : '') + (t.deleted ? `, ${t.deleted} im Zeitkonto gelöscht` : '') + '.';
+  return `Aus SAP gelesen (${sapD(s.from)}–${sapD(s.to)}): ${t.matched} abgeglichen` +
+    (t.newSap ? `, ${t.newSap} neu` : '') + (t.deleted ? `, ${t.deleted} in SAP gelöscht` : '') + '.';
 }
-$('ledgerSync').onclick = async () => {
-  const btn = $('ledgerSync');
-  const external = Yats.external;
-  if (btn.disabled || (external && !state.externalSync)) return;
-  syncing = true;
-  if (external) document.body.inert = true;
+function sapOutcome(run, sent) {
+  run.response = Date.now();
+  run.submitted = sent.submitted === true;
+  run.results = sent.results || [];
+  if (sent.submitted === false) return 'Nicht übertragen: ' + (sent.reason || 'Keine Bestätigung');
+  if (!run.submitted) return 'Ausgang unklar – SAP-Antwort fehlt.';
+  const confirmed = run.results.filter(r => r.ok === true && !r.errorMsg && !r.problems?.length).length;
+  if (sent.failed || sent.problems || confirmed !== run.results.length || run.results.length !== run.delta.length)
+    return `Übertragung prüfen: ${confirmed} von ${run.results.length} Zeile(n) bestätigt, ${run.delta.length} geplant.`;
+  if (run.results.some((row, i) => {
+    const planned = run.delta[i];
+    return ['id', 'date', 'target', 'hours', 'text', 'sap', 'delete', 'update'].some(k => row[k] !== planned[k])
+      || JSON.stringify(row.ids) !== JSON.stringify(planned.ids);
+  })) return 'SAP hat andere Zeilen als im Probelauf bestätigt – bitte prüfen.';
+  // Jeder Monatsabschnitt enthält die Gesamtzahl aller noch offenen Vormerkungen.
+  const last = sent.resync?.results?.at(-1);
+  if (!last) return 'SAP-Antwort erhalten, Nachabgleich nicht bestätigt.';
+  const open = (last.openLocal || 0) + (last.toDelete || 0) + (last.toUpdate || 0);
+  if (open) return `Nach dem Abgleich noch ${open} Buchung(en) offen.`;
+  run.warning = false;
+  return `${confirmed} Zeile(n) übertragen und abgeglichen.`;
+}
+$('sapBusy').addEventListener('cancel', ev => ev.preventDefault());
+$('sapSync').onclick = async () => {
+  const btn = $('sapSync');
+  if (btn.disabled) return;
   btn.disabled = true;
-  const label = btn.textContent;
-  const step = t => { btn.textContent = t; };
+  const busy = $('sapBusy');
+  const delta = $('sapDelta');
+  const run = { started: Date.now(), warning: true, message: 'Lauf nicht abgeschlossen – Ausgang unklar.' };
+  delta.replaceChildren();
+  const step = (index, text) => {
+    $('sapBusyText').textContent = text;
+    busy.querySelectorAll('ol li').forEach((item, i) => {
+      if (i === index) item.setAttribute('aria-current', 'step');
+      else item.removeAttribute('aria-current');
+    });
+    if (!busy.open) busy.showModal();
+  };
   const refresh = async () => { await fetchEntries(); if (!state.entries.some(e => e.id === state.selected)) state.selected = null; render(); };
   try {
+    if (savePending) step(0, 'Letzte Änderung wird gespeichert …');
     while (savePending) await new Promise(r => setTimeout(r, 100)); // letzte Änderung erst speichern
-    if (external && saveFailed) {
-      await ledgerDialog('Abgleich nicht gestartet', '<p>Die letzte Änderung wurde nicht gespeichert. Bitte zuerst die Eingaben sichern.</p>');
-      return;
-    }
-    step(external ? 'Abgleichen …' : 'Demo: lesen …');
-    const result = await Yats.call('sync');
-    const synced = external ? result.sync : result;
+    if (saveError) throw new Error(saveError);
+    step(0, 'Buchungen werden aus SAP geladen …');
+    const synced = await sapCall('/api/sap/sync');
     await refresh();
-    const head = `<p>${esc(ledgerSyncText(synced))}</p>`;
-    step(external ? 'Prüfen …' : 'Demo: prüfen …');
-    const dry = external ? result.preview : await Yats.call('transfer', { submit: false });
-    if (dry.nothing) { toast(ledgerSyncText(synced) + ' Nichts zu übertragen.'); return; }
-    const list = `<ul class="ledger-list">${dry.results.map(ledgerLine).join('')}</ul>`;
-    if (dry.problems) {
-      await ledgerDialog('Nicht übertragen – bitte prüfen', head + '<p>Im Probelauf gab es Probleme, es wurde nichts übertragen:</p>' + list);
+    run.sync = sapSyncText(synced);
+    delta.textContent = run.sync;
+    step(1, 'Änderungen werden geprüft …');
+    const dry = await sapCall('/api/sap/transfer', { submit: false });
+    if (dry.nothing === true && !dry.problems && !dry.results?.length) {
+      run.message = 'Nichts zu übertragen.';
+      run.warning = false;
       return;
     }
-    const hours = dry.results.filter(r => !r.delete && !r.update).reduce((a, r) => a + r.hours, 0);
-    const submit = await ledgerDialog(external ? 'Ins Zeitkonto übertragen?' : 'Lokal übertragen? (Simulation)',
-      head + `<p>${dry.results.length} Zeile(n)${hours ? ', neu ' + ledgerH(hours) : ''}:</p>` + list, true, 'Übertragen');
-    if (!submit) {
-      if (external) await Yats.call('transfer', { submit: false, previewId: result.previewId });
+    if (dry.nothing || dry.submitted !== false || !Array.isArray(dry.results) || !dry.results.length)
+      throw new Error('Kein gültiger Probelauf.');
+    const entries = new Map(state.entries.map(e => [e.id, e]));
+    run.delta = dry.results.map(r => {
+      const entry = entries.get(r.id || r.ids?.[0]);
+      return { ...r, before: entry?.sapTexts, internal: !r.update && entry?.descInternal };
+    });
+    if (dry.problems || run.delta.some(r => r.problems?.length || r.ok === false || r.errorMsg)) {
+      run.message = 'Probelauf mit Problemen – nichts gesendet.';
       return;
     }
-    step(external ? 'Übertragen …' : 'Demo: senden …');
-    const sent = await Yats.call('transfer', external ? { submit: true, previewId: result.previewId } : { submit: true, revision: dry.revision });
-    if (sent.submitted) undoStack.length = 0;
-    await refresh();
-    const bad = (sent.results || []).filter(r => r.ok === false || (r.problems && r.problems.length));
-    const resync = sent.resync ? sent.resync.results.reduce((a, r) => a + (r.openLocal || 0) + (r.toDelete || 0) + (r.toUpdate || 0), 0) : null;
-    const success = external ? 'Ins Zeitkonto übertragen' : 'Lokal übertragen (Simulation)';
-    await ledgerDialog(sent.submitted && !bad.length ? success : 'Übertragung mit Fehlern',
-      (sent.submitted ? '' : `<p class="ledger-bad">${esc(sent.reason || 'Nicht abgeschickt')}</p>`) +
-      `<ul class="ledger-list">${(sent.results || []).map(ledgerLine).join('')}</ul>` +
-      (resync ? `<p class="ledger-bad">Nach dem Nachsync sind noch ${resync} Buchung(en) offen.</p>` : ''));
+    delta.innerHTML = `<p>${esc(run.sync)}</p><b>${run.delta.length} Zeile(n) zur Übertragung</b>${sapList(run.delta)}`;
+    run.sending = Date.now();
+    try { run.id = await sapLogStore(run); } catch (err) {
+      delete run.sending;
+      throw new Error('Protokoll nicht verfügbar: ' + err.message);
+    }
+    step(2, 'Buchungen werden übertragen und abgeglichen …');
+    const sent = await sapCall('/api/sap/transfer', { submit: true });
+    run.message = sapOutcome(run, sent);
   } catch (err) {
-    await ledgerDialog(external ? 'Abgleich fehlgeschlagen' : 'Demo-Sync fehlgeschlagen', `<p>${esc(err.message)}</p>`);
-    await refresh().catch(() => null);
+    run.message = (run.id ? 'Ausgang unklar – SAP prüfen: ' : 'Nicht gesendet: ') + err.message;
   } finally {
-    syncing = false;
-    if (external) document.body.inert = false;
-    btn.textContent = label;
-    btn.disabled = external && !state.externalSync;
+    run.finished = Date.now();
+    if (!saveError && (run.id || run.warning)) {
+      try { await refresh(); } catch (err) {
+        run.warning = true;
+        run.message += ' Ansicht nicht aktualisiert: ' + err.message;
+      }
+    }
+    try { await sapLogStore(run); } catch (err) {
+      run.warning = true;
+      run.message += ' Protokoll nicht gespeichert: ' + err.message;
+    }
+    busy.close();
+    btn.disabled = false;
+    $('sapHistory').classList.toggle('warning', run.warning);
+    toast(run.message + (run.warning ? ' · Details im SAP-Sync-Verlauf' : ''));
   }
 };
 
-// --- Ausknopf: lokalen Server stoppen ---
+// --- Ausknopf: Server stoppen ---
 $('powerOff').onclick = async () => {
-  if (Yats.demo) {
-    if (await ledgerDialog('Demo zurücksetzen?', '<p>Alle Änderungen verwerfen und die Beispiele neu laden?</p>', true, 'Zurücksetzen')) location.reload();
-    return;
-  }
   while (savePending) await new Promise(r => setTimeout(r, 100)); // letzte Änderung erst speichern
   const open = state.entries.filter(e => ['lokal', 'ändern', 'löschen'].includes(e.status));
   const hours = open.filter(e => e.status === 'lokal').reduce((a, e) => a + Number(e.hours || 0), 0);
-  const note = Yats.external ? '<p>Die Buchungen bleiben im externen CSV-Ordner. Es wird nichts übertragen.</p>' : open.length
-    ? `<p class="ledger-bad">Noch nicht im Zeitkonto: ${open.length} Buchung(en)${hours ? ', ' + ledgerH(hours) + ' neu' : ''}. Sie bleiben lokal gespeichert und können beim nächsten Mal übertragen werden.</p>`
-    : '<p>Alles ist im Zeitkonto.</p>';
-  if (!await ledgerDialog('YATS beenden?', note + '<p>Der lokale Server wird beendet. Danach kannst du das Fenster schließen.</p>', true, 'Beenden')) return;
+  const note = open.length
+    ? `<p class="sap-bad">Noch nicht in SAP: ${open.length} Buchung(en)${hours ? ', ' + sapH(hours) + ' neu' : ''}. Sie bleiben lokal gespeichert und können beim nächsten Mal übertragen werden.</p>`
+    : '<p>Alles ist in SAP.</p>';
+  if (saveError) { toast(saveError); return; }
+  if (!await confirmShutdown(note + (ui.sapEnabled ? '<p>Lokalen Server und das SAP-Edge (mit Launchpad) beenden?</p>'
+    : '<p>Lokalen Server beenden?</p>'))) return;
   try {
-    await Yats.call('shutdown');
+    const r = await fetch('/api/shutdown', { method: 'POST', headers: { 'X-YATS': 'shutdown' } });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
     document.body.innerHTML = '<p style="font:16px system-ui;padding:40px">YATS ist beendet. Dieses Fenster kann geschlossen werden.</p>';
   } catch (err) { toast('Beenden fehlgeschlagen: ' + err.message); }
 };
 
-load().catch(err => toast('Laden fehlgeschlagen: ' + err.message));
+load().catch(err => { $('dataWarning').textContent = 'Laden fehlgeschlagen: ' + err.message; });

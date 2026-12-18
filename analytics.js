@@ -1,4 +1,5 @@
-// Analytics: Pivot, Grafik und Buchungsliste.
+// Analytics: freie Auswertung der Buchungstabelle (GET /api/entries) – Pivot (Zeilen/Spalten/Filter per Drag & Drop),
+// Grafik aus dem Pivot und Buchungsliste. Ohne Bibliotheken; Layout wird im Browser gemerkt (localStorage).
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (Math.round(n * 100) / 100).toLocaleString('de-DE', { maximumFractionDigits: 2 });
@@ -10,7 +11,7 @@ const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' })
 const PALETTE = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
 const OTHER = '#9a9a9a', OTHER_KEY = '\u0000weitere';
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
-const BOOKING_STATUS = { offen: 'in Bearbeitung', frei: 'freigegeben', fest: 'genehmigt', abgelehnt: 'abgelehnt', storniert: 'storniert' };
+const SAP_STATUS = { 10: '10 in Bearbeitung', 20: '20 eingereicht', 30: '30 genehmigt', 40: '40 abgelehnt' };
 
 function isoWeek(date) {
   const d = new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10)));
@@ -23,6 +24,7 @@ const ticketOf = e => ((e.descInternal || '').match(/\b[A-Z][A-Z0-9]{1,9}-\d{2,}
   || (e.descInvoice || '').match(/\b[A-Z][A-Z0-9]{1,9}-\d{2,}\b/) || [])[0];
 
 // Felder (Dimensionen) – get liefert den Wert, order eine feste Reihenfolge
+// Anzeigenamen der Stundenarten (10.12.2026); in Tabelle und SAP bleiben die alten Namen
 const KIND_LABEL = { fakturiert: 'Faktura', 'nicht fakturiert': 'Intern', Reise: 'Reise fakturiert' };
 const FIELDS = [
   { key: 'year', label: 'Jahr', get: e => e.date.slice(0, 4) },
@@ -35,14 +37,15 @@ const FIELDS = [
   { key: 'project', label: 'Projekt', get: e => e.project || '(ohne Projekt)' },
   { key: 'assignment', label: 'Arbeitspaket', get: e => e.assignment || '(ohne)' },
   { key: 'role', label: 'Rolle', get: e => e.role || '(ohne)' },
-  { key: 'kind', label: 'Stundenart', get: e => e.kind === 'Reise' && !(e.customerTravel ?? (e.projectId ? !e.projectId.startsWith('BÜRO-') : !/^Kicherbüro\b/i.test(e.customer || '')))
+  // Reise auf internen Projekten (I-…, bzw. alte cbs-Buchungen ohne Ziel) ist nicht fakturiert – eigene Art „Reise intern“
+  { key: 'kind', label: 'Stundenart', get: e => e.kind === 'Reise' && (e.projectId ? e.projectId.startsWith('I-') : /^cbs\b/i.test(e.customer || ''))
     ? 'Reise intern' : KIND_LABEL[e.kind] || e.kind || '(leer)' },
   { key: 'billable', label: 'Fakturierbar', get: e => e.billable ? 'ja' : 'nein', order: ['ja', 'nein'] },
   { key: 'location', label: 'Ort', get: e => e.location || '(ohne)' },
   { key: 'ticket', label: 'Ticket', get: e => ticketOf(e) || '(ohne Ticket)' },
   { key: 'text', label: 'Text (Rechnung)', get: e => (e.descInvoice || '(leer)').split('\n')[0] },
   { key: 'status', label: 'Status', get: e => e.status },
-  { key: 'ledgerStatus', label: 'Belegstatus', get: e => BOOKING_STATUS[e.ledgerStatus] || (e.ledgerStatus ? String(e.ledgerStatus) : '(nicht im Zeitkonto)') },
+  { key: 'sapStatus', label: 'SAP-Status', get: e => SAP_STATUS[e.sapStatus] || (e.sapStatus ? String(e.sapStatus) : '(nicht in SAP)') },
 ];
 const F = Object.fromEntries(FIELDS.map(f => [f.key, f]));
 const MEASURES = [
@@ -108,13 +111,13 @@ const PRESETS = [
   ['Wochentag × Stundenart', { rows: ['weekday'], cols: ['kind'], filters: [], sort: 'label', chart: 'group', period: '12m' }],
   ['Ort × Jahr', { rows: ['location'], cols: ['year'], filters: [], sort: 'desc', chart: 'group', period: 'all' }],
 ];
-const STORE = 'yatsAnalytics';
-let cfg = { ...DEFAULT, ...(JSON.parse(Yats.preferences.getItem(STORE) || 'null') || {}) };
+const STORE = 'yatsLayout';
+let cfg = { ...DEFAULT, ...(JSON.parse(localStorage.getItem(STORE) || 'null') || {}) };
 cfg.rows = cfg.rows.filter(k => F[k]); cfg.cols = cfg.cols.filter(k => F[k]); cfg.filters = cfg.filters.filter(k => F[k]);
 let entries = [], updated = null;
 let sel = null; // angeklickte Pivot-Zelle: { row: [...Präfix], col: [...] | null }
 let listSort = { key: 'date', asc: false };
-const saveCfg = () => Yats.preferences.setItem(STORE, JSON.stringify(cfg));
+const saveCfg = () => localStorage.setItem(STORE, JSON.stringify({ ...cfg, ex: {}, q: '', from: '', to: '' }));
 
 function periodRange(p) {
   const t = new Date(), y = t.getFullYear(), m = t.getMonth();
@@ -132,7 +135,7 @@ function range() { return cfg.period === 'custom' ? [cfg.from, cfg.to] : periodR
 // --- Daten ----------------------------------------------------------------
 const words = () => cfg.q.toLowerCase().split(/\s+/).filter(Boolean);
 const hay = e => [e.customer, e.project, e.assignment, e.role, e.kind, e.location, e.descInvoice, e.descInternal,
-  e.ledgerNo && e.ledgerNo.replace(/^0+/, ''), e.status].filter(Boolean).join(' ').toLowerCase();
+  e.sapNo && e.sapNo.replace(/^0+/, ''), e.status].filter(Boolean).join(' ').toLowerCase();
 function baseRows() {
   const [from, to] = range(), w = words();
   return entries.filter(e => (!from || e.date >= from) && (!to || e.date <= to) && (!w.length || w.every(x => hay(e).includes(x))));
@@ -451,7 +454,7 @@ const LIST_COLS = [
   ['date', 'Datum', e => e.date], ['customer', 'Kunde', e => e.customer], ['project', 'Projekt', e => e.project],
   ['assignment', 'Arbeitspaket', e => e.assignment], ['role', 'Rolle', e => e.role], ['kind', 'Stundenart', e => F.kind.get(e)],
   ['location', 'Ort', e => e.location], ['hours', 'Std.', e => e.hours], ['descInvoice', 'Text (Rechnung)', e => e.descInvoice],
-  ['descInternal', 'Intern', e => e.descInternal], ['status', 'Status', e => e.status], ['ledgerNo', 'Belegnr.', e => (e.ledgerNo || '').replace(/^0+/, '')],
+  ['descInternal', 'Intern', e => e.descInternal], ['status', 'Status', e => e.status], ['sapNo', 'SAP-Nr.', e => (e.sapNo || '').replace(/^0+/, '')],
 ];
 function renderList() {
   let list = lastList;
@@ -513,11 +516,12 @@ $('reset').onclick = () => { cfg = structuredClone(DEFAULT); sel = null; renderC
 let resizeT; addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => lastPivot && renderChart(lastPivot), 120); });
 
 async function load() {
-  const r = await Yats.call('entries');
+  await uiReady;
+  const r = await fetch('/api/entries').then(x => x.json());
   if (r.updated === updated) return;
   entries = r.entries; updated = r.updated;
   update();
 }
-addEventListener('focus', () => load().catch(() => null)); // Tabelle von außen geändert (Sync, Bearbeitung) → neu laden
+addEventListener('focus', () => load().catch(() => null)); // Tabelle von außen geändert (Sync, Chat) → neu laden
 renderControls();
 load().catch(err => { $('total').textContent = 'Laden fehlgeschlagen: ' + err.message; });

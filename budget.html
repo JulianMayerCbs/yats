@@ -1,18 +1,16 @@
 <!doctype html>
 <html lang="de">
 <head>
-  <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
-  <meta name="referrer" content="no-referrer">
-  <link rel="icon" href="data:,">
+  <script src="runtime.js"></script>
+  <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>yats - YetAnotherTimesheet App – Pre-Booked</title>
-  <link rel="stylesheet" href="style.css?v=caa059cbf49c">
-  <link rel="stylesheet" href="auswertung.css?v=30d81e356ecb">
-  <link rel="stylesheet" href="budget.css?v=89fa22027c35">
+  <title>YATS – Pre-Booked</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="auswertung.css">
+  <link rel="stylesheet" href="budget.css">
 </head>
-<body class="an" spellcheck="false">
-  <div class="demo-note"><b>yats - YetAnotherTimesheet App</b> Deine Eingaben werden weder gespeichert noch gesendet. Zum Zurücksetzen die Zeiterfassung neu laden.</div>
+<body class="an">
   <header class="bar">
     <button id="back" class="back" title="Zurück zur Zeiterfassung (Alt+←)">‹ Zeiterfassung</button>
     <b>Pre-Booked</b>
@@ -26,16 +24,16 @@
     <div id="budgets" class="budgets"></div>
 
     <p class="muted rules">
-      Pre-Booked = Kundenbuchungen mit „FORECAST“ im internen Text (ältere im Rechnungstext; vorausgebucht, beim Kunden schon abgerechnet).
-      Abarbeitung = dafür vorgesehene Buchungen, deren <b>interner Text</b> den Suchbegriff des Kunden exakt enthält
+      Gilt ab 01.12.2026. Pre-Booked = Kundenbuchungen mit „FORECAST“ im internen Text (ältere im Rechnungstext; vorausgebucht, beim Kunden schon abgerechnet).
+      Abarbeitung = Buchungen auf Intern - Verwaltung, deren <b>interner Text</b> den Suchbegriff des Kunden exakt enthält
       (ganzes Wort, Groß/klein beachtet, z. B. „<span id="example">Kundenname</span>“); der Rechnungstext bleibt der Text für den Kunden und zählt nicht.
-      Es zählen nur Buchungen am oder nach dem Tag der ersten Vorausbuchung (Anlagedatum in YATS, sonst
-      Buchungsdatum); frühere Buchungen mit dem Suchbegriff bleiben außen vor.
+      Es zählen nur Admin-Buchungen am oder nach dem Tag der ersten Vorausbuchung (Anlagedatum in YATS, sonst
+      Buchungsdatum); frühere Admin-Buchungen mit dem Suchbegriff bleiben außen vor.
+      Kunden, Suchbegriffe und ein abweichendes Startdatum stehen in <code>budget.csv</code>.
     </p>
   </main>
-  <script src="runtime.js?v=ad6041609c77"></script>
-  <script src="brands.js?v=67731da73882"></script>
-  <script src="budget.js?v=80276e303514"></script>
-  <script src="back.js?v=e16611b7a9fa"></script>
+  <script src="brands.js"></script>
+  <script src="budget.js"></script>
+  <script src="back.js"></script>
 </body>
 </html>

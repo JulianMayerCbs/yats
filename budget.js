@@ -1,4 +1,4 @@
-// Vorausbuchungen (FORECAST) je Kunde und ihre Abarbeitung auf Admin.
+// Budget-Fenster: liest /api/budget (lib/budget.js) – Vorausbuchungen (FORECAST) je Kunde und ihre Abarbeitung auf Admin.
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const h = n => (Math.round(n * 100) / 100).toLocaleString('de-DE', { maximumFractionDigits: 2 });
@@ -59,11 +59,10 @@ function table(rows, withCustomer) {
 }
 
 // Kundenfilter (für Screenshare/Screenshot mit dem Kunden): Klick auf eine Kundenkachel zeigt nur diesen Kunden,
-// ohne Gesamtsumme und ohne andere Kundennamen. Der Filter steht in der Adresse (#Goldquak) und bleibt beim Neuladen.
 let data = null;
-const pageTitle = document.title;
-const selected = () => decodeURIComponent(location.hash.slice(1));
-const setFilter = name => { history.replaceState(null, '', name ? '#' + encodeURIComponent(name) : location.pathname); render(); };
+let filter = '';
+const selected = () => filter;
+const setFilter = name => { filter = name; render(); };
 
 function render() {
   if (!data) return;
@@ -79,13 +78,13 @@ function render() {
     sel ? '' : kpi('Noch abzuarbeiten (alle Kunden)', h(open) + ' h', days(open), 'hero'),
     ...all.map(tile),
   ].join('');
-  document.title = pageTitle + (sel ? ' – ' + sel : '');
+  document.title = 'YATS – Pre-Booked' + (sel ? ' – ' + sel : '');
   document.querySelector('.rules').hidden = !!sel; // Kundensicht: keine internen Regeln
   const ex = $('example');
   if (ex) ex.textContent = sel ? all[0].terms[0] : 'Kundenname';
   $('budgets').innerHTML = all.map(b => {
     const pct = b.budget ? Math.min(b.used / b.budget, 1) * 100 : 0;
-    return `<section class="panel budget" style="--brand:${brandMain(b.customers[0] || b.name)};--admin:${brandMain('Kicherbüro')};border-left:5px solid var(--brand)">
+    return `<section class="panel budget" style="--brand:${brandMain(b.customers[0] || b.name)};--admin:${brandMain('cbs')};border-left:5px solid var(--brand)">
       <div class="panel-head"><h2>${brandDot(b.customers[0] || b.name)}${esc(b.name)}</h2>
         <span class="muted">${b.customers.map(esc).join(', ')} · ab ${dmy(b.from)}</span></div>
       <div class="kpis three">
@@ -117,8 +116,6 @@ document.addEventListener('click', ev => {
   const t = ev.target.closest && ev.target.closest('[data-filter]');
   if (t) setFilter(t.dataset.filter);
 });
-window.addEventListener('hashchange', render);
-
-async function load() { data = await Yats.call('budget'); render(); }
+async function load() { await uiReady; data = await fetch('/api/budget').then(r => r.json()); render(); }
 load();
 window.addEventListener('focus', load);

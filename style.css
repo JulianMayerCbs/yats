@@ -78,14 +78,13 @@ body.resizing { cursor: col-resize; user-select: none; }
 
 /* Bedienung (Legende) */
 .help { font-size: 12px; gap: 0; }
-.help p { margin: 3px 4px; line-height: 1.4; }
 .help h4 { font-size: 11.5px; margin: 8px 4px 3px; color: var(--muted); font-weight: 600; }
 .help dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; margin: 0 4px; }
 .help dt { font-weight: 600; white-space: nowrap; }
 .help dd { margin: 0; color: var(--muted); }
 .help .sw { display: inline-block; width: 18px; height: 11px; border-radius: 3px; border: 1px solid var(--border-strong); vertical-align: -1px; }
 .help .sw.lokal { border: 1.5px solid #185fa5; border-left-width: 4px; background: #e6f1fb; }
-.help .sw.gebucht { border-color: #85b7eb; background: #e6f1fb; opacity: .6; }
+.help .sw.sap { border-color: #85b7eb; background: #e6f1fb; opacity: .6; }
 .help .sw.sent { border: 1px dashed #85b7eb; background: #e6f1fb; opacity: .8; }
 .help .sw.chg { border: 1.5px dashed var(--warn); }
 .help .sw.del { border: 1.5px dashed #c0392b; background: repeating-linear-gradient(135deg, transparent 0 4px, rgba(192, 57, 43, .25) 4px 6px); }
@@ -156,29 +155,29 @@ body.resizing { cursor: col-resize; user-select: none; }
 /* Anfasser für die Dauer: nur ein schmaler Streifen an der Unterkante, damit kurze Blöcke zum Anklicken bleiben */
 .blk .grip { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; cursor: ns-resize; }
 .blk .grip:hover { background: color-mix(in srgb, currentColor 45%, transparent); }
-/* Schreibgeschützte Buchungen: im Zeitkonto (blass) bzw. übertragen (blass, gestrichelt) */
+/* Schreibgeschützte Buchungen: in SAP (blass) bzw. übertragen (blass, gestrichelt) */
 .blk.ro { cursor: pointer; }
-/* Lokal (noch nicht im Zeitkonto): kräftig – breiter Farbrand links, leichter Schatten */
+/* Lokal (noch nicht in SAP): kräftig – breiter Farbrand links, leichter Schatten */
 .blk:not(.ro):not(.preview) { border-width: 1.5px; border-left-width: 5px; font-weight: 500;
   background-image: linear-gradient(color-mix(in srgb, currentColor 14%, transparent), color-mix(in srgb, currentColor 14%, transparent));
   box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
-/* Im Zeitkonto verbucht: dieselbe Projektfarbe, nur blass */
-.blk.ro.gebucht { opacity: .6; }
-.blk.ro.gebucht:hover { opacity: .75; }
-/* Übertragen, wartet auf den Abgleich: blass mit gestricheltem Rand */
+/* In SAP verbucht: dieselbe Projektfarbe, nur blass */
+.blk.ro.sap { opacity: .6; }
+.blk.ro.sap:hover { opacity: .75; }
+/* Übertragen, wartet auf SAP: blass mit gestricheltem Rand */
 .blk.ro.sent { opacity: .75; border-style: dashed; }
 .blk.ro.sel { opacity: .95; }
-/* Im Zeitkonto gebucht, zum Löschen vorgemerkt: rot gestrichelt, schraffiert, Text durchgestrichen */
-.blk.ro.gebucht.del { opacity: .85; border: 1.5px dashed #c0392b !important;
+/* In SAP gebucht, zum Löschen vorgemerkt: rot gestrichelt, schraffiert, Text durchgestrichen */
+.blk.ro.sap.del { opacity: .85; border: 1.5px dashed #c0392b !important;
   background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(192, 57, 43, .2) 6px 9px); }
-.blk.ro.gebucht.del .t, .blk.ro.gebucht.del .h { text-decoration: line-through; }
+.blk.ro.sap.del .t, .blk.ro.sap.del .h { text-decoration: line-through; }
 .blk .mark.del { color: #c0392b; }
-/* Im Zeitkonto gebucht, neue Dauer vorgemerkt: orange gestrichelt */
-.blk.ro.gebucht.chg { opacity: .85; border: 1.5px dashed var(--warn) !important; }
+/* In SAP gebucht, neue Dauer vorgemerkt: orange gestrichelt */
+.blk.ro.sap.chg { opacity: .85; border: 1.5px dashed var(--warn) !important; }
 .blk .mark.chg { color: var(--warn); }
 .toast.undo { cursor: pointer; }
-.blk.ro.gebucht { cursor: grab; }
-.blk.ro.gebucht .grip { cursor: ns-resize; }
+.blk.ro.sap { cursor: grab; }
+.blk.ro.sap .grip { cursor: ns-resize; }
 .blk.ghost { opacity: .9 !important; z-index: 5; pointer-events: none; box-shadow: 0 4px 12px rgba(0, 0, 0, .25); }
 .blk .mark { position: absolute; top: 1px; right: 5px; font-size: 12px; font-weight: 700; }
 .openmark { color: var(--warn); }
@@ -232,7 +231,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 @keyframes pane-flash { from { background: color-mix(in srgb, var(--accent) 18%, transparent); } }
 
 .toast {
-  position: fixed; bottom: 56px; left: 50%; transform: translateX(-50%); background: var(--text);
+  position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--text);
   color: var(--bg); padding: 6px 14px; border-radius: 6px; opacity: 0; transition: opacity .2s;
   pointer-events: none; font-size: 13px;
 }
@@ -272,31 +271,73 @@ body.resizing { cursor: col-resize; user-select: none; }
 .blk.hit.sel { box-shadow: 0 0 0 2px var(--accent), 0 0 0 4px #f2b705; }
 .bar .back { font-weight: 500; }
 
-/* --- Knopf „Demo-Sync“ und sein Dialog --- */
-#ledgerSync:disabled { opacity: .7; cursor: progress; }
-.ledger-dlg { border: 1px solid var(--border-strong); border-radius: 8px; padding: 16px 18px; max-width: 720px; width: 90vw; color: var(--text); }
-.ledger-dlg::backdrop { background: rgba(0, 0, 0, .25); }
-.ledger-dlg h3 { margin: 0 0 8px; font-size: 16px; }
-.ledger-dlg-body { max-height: 60vh; overflow: auto; font-size: 13px; }
-.ledger-dlg-body p { margin: 6px 0; }
-.ledger-list { list-style: none; margin: 6px 0; padding: 0; }
-.ledger-list li { padding: 5px 0; border-bottom: 1px solid var(--border); }
-.ledger-date { display: inline-block; min-width: 48px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.ledger-bad { color: var(--danger); margin-top: 2px; }
-.ledger-ok { color: #2e7d32; margin-top: 2px; }
-.ledger-dlg menu { display: flex; justify-content: flex-end; gap: 8px; margin: 12px 0 0; padding: 0; }
-.ledger-dlg button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+/* --- Knopf „SAP-Sync“ und sein Dialog --- */
+#sapSync:disabled { opacity: .7; cursor: progress; }
+#sapBusy { max-width: 380px; padding: 22px; box-shadow: 0 12px 40px #0002; }
+.sap-progress { display: flex; align-items: center; gap: 16px; }
+.sap-progress::before {
+  content: ""; flex: none; width: 28px; height: 28px; border-radius: 50%;
+  border: 4px solid #dce9f6; border-top-color: var(--accent);
+  animation: sap-spin .85s linear infinite;
+}
+@keyframes sap-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  .sap-progress::before { animation: none; }
+}
+#sapBusy h3 { margin-bottom: 3px; }
+#sapBusyText { color: var(--muted); }
+#sapBusy ol { display: flex; gap: 6px; margin: 20px 0 0; padding: 0; list-style: none; }
+#sapBusy ol li {
+  flex: 1; border-top: 4px solid var(--accent); padding-top: 6px;
+  text-align: center; font-size: 12px; color: var(--muted);
+}
+#sapBusy [aria-current] { color: var(--accent); font-weight: 600; }
+#sapBusy [aria-current] ~ li { border-color: var(--border); }
+#sapBusy:has(#sapDelta:not(:empty)) { max-width: 620px; }
+#sapDelta:not(:empty) { border-top: 1px solid var(--border); margin-top: 14px; max-height: 45vh; }
+#sapHistory { display: inline-flex; align-items: center; gap: 4px; }
+#sapHistory.warning { border-color: var(--danger); background: #fff1ef; }
+#sapHistory.warning::after { content: " !"; color: var(--danger); font-weight: bold; }
+.history .bar { flex-wrap: wrap; }
+.history main { width: min(1200px, 100%); margin: 0 auto; overflow: auto; padding: 20px 16px; }
+.history details { margin-top: 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+.history summary {
+  display: grid; grid-template-columns: 16px 100px 230px 1fr; align-items: center; gap: 10px;
+  padding: 14px; cursor: pointer; overflow-wrap: anywhere; font-weight: 500;
+}
+.history summary::before { content: "›"; color: var(--accent); font-size: 20px; text-align: center; }
+.history details[open] summary::before { transform: rotate(90deg); }
+.history summary:hover { background: var(--bg); }
+.run-status { background: var(--extra); border-radius: 20px; text-align: center; font-size: 13px; padding: 4px; }
+.run-status.issue { background: #fff1ef; color: var(--danger); }
+.run-status.success { background: #e5f6ec; color: #216542; }
+.run-body { border-top: 1px solid var(--border); padding: 0 16px 12px; }
+.history time, .run-times { font-variant-numeric: tabular-nums; font-size: 13px; }
+.run-times { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 12px 0; }
+.run-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 16px; }
+.run-columns section { padding: 12px; background: var(--bg); border-radius: 6px; font-size: 13px; }
+.run-columns .sap-list li { line-height: 1.55; padding: 10px 0; }
+.run-columns .sap-list li:last-child { border: none; padding-bottom: 0; }
+@media (max-width: 800px) {
+  .history summary { grid-template-columns: 16px 100px 1fr; }
+  .history summary span:last-child { grid-column: 2 / -1; }
+}
+.sap-list li { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sap-dlg { border: 1px solid var(--border-strong); border-radius: 8px; padding: 16px 18px; max-width: 720px; width: 90vw; color: var(--text); }
+.sap-dlg::backdrop { background: rgba(0, 0, 0, .25); }
+.sap-dlg h3 { margin: 0 0 8px; font-size: 16px; }
+.sap-dlg-body { max-height: 60vh; overflow: auto; font-size: 13px; }
+.sap-dlg-body p { margin: 6px 0; }
+.sap-list { list-style: none; margin: 6px 0; padding: 0; }
+.sap-list li { padding: 5px 0; border-bottom: 1px solid var(--border); }
+.sap-date { display: inline-block; min-width: 48px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sap-bad { color: var(--danger); margin-top: 2px; }
+.sap-ok { color: #2e7d32; margin-top: 2px; }
+.sap-dlg menu { display: flex; justify-content: flex-end; gap: 8px; margin: 12px 0 0; padding: 0; }
+.sap-dlg button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
 
 /* --- Ausknopf oben rechts --- */
 .bar .power { color: #fff; background: var(--danger); border-color: var(--danger); font-weight: 600; }
 .bar .power:hover { background: #8a2424; border-color: #8a2424; }
-
-.demo-note { flex: none; padding: 6px 16px; color: #224467; background: #e7f3ff; font-size: 13px; }
-.demo-note b { margin-right: 10px; }
-.bar button { white-space: nowrap; }
-.bar { flex-wrap: wrap; }
-@media (max-width: 1380px) {
-  body:not(.an):not(.ax) .bar { gap: 6px; padding: 8px 10px; }
-  .bar .week-label { min-width: 170px; }
-  .bar #find { width: 200px; }
-}
+#dataWarning:not(:empty) { background: #fff1d0; color: #802c00; padding: 8px 16px; font-weight: 600; }
+[hidden] { display: none !important; }

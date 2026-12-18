@@ -1,32 +1,23 @@
 'use strict';
-
-// Hintergrund, Schrift, Rand; unbekannte Namen erhalten eine stabile Farbe.
-const palette = [
-  ['#fff1ca', '#643d06', '#d78c05'],
-  ['#e4f1ff', '#12437a', '#277ed1'],
-  ['#ffe7df', '#772c22', '#d95d3d'],
-  ['#dbf5ed', '#105141', '#119272'],
-  ['#eee6fd', '#492975', '#8659cb'],
-  ['#fbe2ee', '#74224b', '#ce4387'],
-];
-const demoColors = new Map(['Gräfin Goldquak', 'Wolkenwäscherei Flausch', 'Baron von Brösel',
-  'Schneckenpost Eilig', 'Kicherbüro'].map((name, i) => [name, palette[i]]));
-
+let ui = { brands: [], travelKeywords: [] };
+const uiReady = fetch('/api/config/ui').then(async response => {
+  if (!response.ok) throw Error('Lokale Einstellungen nicht verfügbar.');
+  ui = await response.json();
+});
 function brandColors(customer) {
-  if (!customer) return ['#efeff3', '#464551', '#858594'];
-  if (demoColors.has(customer)) return demoColors.get(customer);
-  let hash = 0;
-  for (const c of customer) hash = (hash * 31 + c.codePointAt(0)) >>> 0;
-  return palette[hash % palette.length];
+  const name = String(customer || '').toLowerCase();
+  return ui.brands.find(b => name.includes(b.match.toLowerCase()))?.colors ||
+    ['#F1EFE8', '#444441', '#9A9A96', '#5F5E5A'];
 }
 const brandMain = customer => brandColors(customer)[2];
 function brandShade(hex, n) {
-  if (!n) return hex;
-  const amount = Math.min(0.7, Math.ceil(n / 2) * 0.22);
-  return '#' + hex.slice(1).match(/../g).map(pair =>
-    Math.round(parseInt(pair, 16) * (1 - amount) + (n % 2 ? 255 : 0) * amount).toString(16).padStart(2, '0')
-  ).join('');
+  const k = [0, 0.4, -0.35, 0.65, -0.55, 0.25, -0.2][n % 7];
+  return '#' + hex.slice(1).match(/../g).map(pair => {
+    const c = parseInt(pair, 16);
+    return Math.round(k > 0 ? c + (255 - c) * k : c * (1 + k)).toString(16).padStart(2, '0');
+  }).join('');
 }
 function brandDot(customer) {
-  return `<span style="display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;background:${brandMain(customer)}"></span>`;
+  const [, , main, stripe] = brandColors(customer);
+  return `<i class="bdot" style="background:${main};border-color:${stripe}"></i>`;
 }

@@ -1,33 +1,37 @@
 <!doctype html>
 <html lang="de">
 <head>
-  <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
-  <meta name="referrer" content="no-referrer">
-  <link rel="icon" href="data:,">
+  <script src="runtime.js"></script>
+  <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>yats - YetAnotherTimesheet App</title>
-  <link rel="stylesheet" href="style.css?v=caa059cbf49c">
+  <title>YATS</title>
+  <link rel="stylesheet" href="style.css">
 </head>
-<body spellcheck="false">
-  <div class="demo-note"><b>yats - YetAnotherTimesheet App</b> Deine Eingaben werden weder gespeichert noch gesendet. Zum Zurücksetzen die Zeiterfassung neu laden.</div>
+<body>
   <header class="bar">
     <button id="prev" class="icon" title="Vorige Woche (Alt+←)">‹</button>
     <div id="weekLabel" class="week-label"></div>
     <button id="next" class="icon" title="Nächste Woche (Alt+→)">›</button>
     <button id="today">Heute</button>
     <input id="find" class="find" type="search" placeholder="Suchen in beiden Wochen" autocomplete="off"
-      title="Freitext (Kunde, Projekt, Arbeitspaket, Text, Ort, Belegnr. …) – hebt passende Buchungen der angezeigten Wochen hervor · Strg+F">
+      title="Freitext (Kunde, Projekt, Arbeitspaket, Text, Ort, SAP-Nr. …) – hebt passende Buchungen der angezeigten Wochen hervor · Strg+F">
     <span id="findCount" class="muted find-count"></span>
     <div class="spacer"></div>
     <div id="weekSum" class="muted"></div>
-    <button id="ledgerSync" disabled title="Demo-Sync: Buchungen aus dem Zeitkonto holen (Vorwoche bis nächste Woche), Vorgemerktes prüfen und nach Rückfrage übertragen – nur lokale Simulation, keine Datenübermittlung">⟳ Demo-Sync</button>
-    <button id="openAnalysis" title="Utilization (Billable-Quote und Rollstunden) in eigenem Fenster öffnen">Utilization</button>
+    <button id="sapSync" hidden title="Buchungen aus SAP holen, Vorgemerktes prüfen und ohne Rückfrage anlegen, ändern oder löschen">⟳ SAP-Sync</button>
+    <button id="sapHistory" title="SAP-Sync-Verlauf (Demo) in eigenem Fenster öffnen" aria-label="SAP-Sync-Verlauf (Demo) öffnen">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 11a9 9 0 1 1 2.3 7M3 5v6h6M12 7v5l3 2"/>
+      </svg>
+    </button>
+    <button id="openAnalysis" title="Utilization (Billable-Quote, Rollstunden) in eigenem Fenster öffnen">Utilization</button>
     <button id="openAnalytics" title="Analytics: Buchungen frei auswerten – Pivot, Grafik und Liste – in eigenem Fenster">Analytics</button>
     <button id="openBudget" title="Pre-Booked: Vorausbuchungen (FORECAST) je Kunde und ihre Abarbeitung auf Admin – in eigenem Fenster">Pre-Booked</button>
-    <button id="powerOff" class="power" title="YATS beenden: lokalen Server stoppen" aria-label="YATS beenden">⏻</button>
+    <button id="powerOff" class="power" title="YATS beenden: Server stoppen" aria-label="YATS beenden">⏻</button>
   </header>
 
+  <div role="alert" id="dataWarning"></div>
   <div class="main">
     <aside class="side">
       <section class="pane" id="paneProj">
@@ -45,10 +49,6 @@
       <section class="pane" id="paneHelp">
         <h3 class="pane-h" data-pane="help"><span>Bedienung</span><span class="chev"></span></h3>
         <div class="pane-b help">
-          <h4>Zwei-Wochen-Ansicht</h4>
-          <p>Unten rechts siehst du die <b>FZA-Balance</b> für die gewählte Woche und die Vorwoche. Ein Klick auf die obere KW klappt die Vorwoche ein oder aus. Sie zählt weiter mit.</p>
-          <p>Fakturierte Arbeit und Kundenreisen über dem jeweiligen Tagessoll bauen Budget auf. Für Freizeitausgleich buchst du nicht fakturiert und beginnst den Rechnungstext mit „FZA“. Das senkt das Soll wie Urlaub und verbraucht Budget.</p>
-          <p>Ein Plus zeigt verfügbares Budget, ein Minus mehr genommenen als aufgebauten Ausgleich. Die Balance gilt nur für den angegebenen Zeitraum.</p>
           <h4>Blöcke</h4>
           <dl>
             <dt>Leere Fläche ziehen</dt><dd>neuer Block im gewählten Projekt (Klick = 1 h)</dd>
@@ -60,7 +60,7 @@
             <dt>Mittelklick / Entf</dt><dd>löschen</dd>
             <dt>Strg+Z</dt><dd>rückgängig</dd>
           </dl>
-          <h4>Im Zeitkonto gebucht (blass)</h4>
+          <h4>In SAP gebucht (blass)</h4>
           <dl>
             <dt>Auf anderen Tag ziehen</dt><dd>Verschieben vormerken</dd>
             <dt>Untere Kante ziehen</dt><dd>Dauer-Änderung vormerken</dd>
@@ -71,21 +71,24 @@
           <p class="muted" style="margin:4px">Vorgemerktes passiert erst beim nächsten Übertragen.</p>
           <h4>Darstellung</h4>
           <dl>
-            <dt><span class="sw lokal"></span></dt><dd>lokal, noch nicht im Zeitkonto</dd>
-            <dt><span class="sw gebucht"></span></dt><dd>im Zeitkonto gebucht</dd>
-            <dt><span class="sw sent"></span> ⇢</dt><dd>übertragen, wartet auf den Abgleich</dd>
+            <dt><span class="sw lokal"></span></dt><dd>lokal, noch nicht in SAP</dd>
+            <dt><span class="sw sap"></span></dt><dd>in SAP gebucht</dd>
+            <dt><span class="sw sent"></span> ⇢</dt><dd>übertragen, wartet auf SAP</dd>
             <dt><span class="sw chg"></span> ↕</dt><dd>Änderung (Dauer/Text) vorgemerkt</dd>
             <dt><span class="sw del"></span> ✕</dt><dd>Löschen vorgemerkt</dd>
           </dl>
+          <h4>FZA-Balance</h4>
+          <p>Unten rechts zählt die gewählte Woche plus Vorwoche, auch eingeklappt. Kein Übertrag aus älteren Wochen.</p>
+          <p>Fakturierte Arbeit und Kundenreisen über dem Tagessoll bauen Guthaben auf. Nicht fakturierte Buchungen mit „FZA“ am Anfang des Rechnungstexts verbrauchen es und senken das Soll wie Urlaub.</p>
           <h4>Kennzahlen im Tageskopf</h4>
           <dl>
-            <dt>Soll</dt><dd>8 h je Werktag laut Arbeitskalender (Feiertag 0 h, Heiligabend/Silvester 4 h) minus Teilzeit und Abwesenheit (Urlaub, Krank, FZA)</dd>
-            <dt>%</dt><dd>Billable-Quote: fakturiert + Reise auf Kundenprojekten geteilt durch Soll (interne Reise, z. B. Zentrale für Unsinn, zählt nicht); grün ab 80 %, künftige Tage „–“; neben der KW für die Woche bis heute</dd>
-            <dt>Forecast</dt><dd>Vorausbuchung: beim Kunden schon fakturiert, aber noch nicht gearbeitet. Kennzeichen: „FORECAST“ in Großbuchstaben, am besten im internen Text (dort später auch vermerken, wann abgearbeitet). Zählt in die Billable-Quote, nicht für die FZA-Balance oder Rollstunden; Budget und Abarbeitung unter Pre-Booked</dd>
-            <dt>Roll +</dt><dd>Rollstunden an Wochenende/Feiertag: fakturiert + internationale Reise (max. 8 h); ✓ = im Zeitkonto genehmigt</dd>
+            <dt>Soll</dt><dd>8 h je Werktag laut SAP-Kalender (Feiertag 0 h, Heiligabend/Silvester 4 h) minus Teilzeit und Abwesenheit (Urlaub, Krank, FZA)</dd>
+            <dt>Forecast</dt><dd>Vorausbuchung: beim Kunden schon fakturiert, aber noch nicht gearbeitet. Kennzeichen: „FORECAST“ in Großbuchstaben, am besten im internen Text (dort später auch vermerken, wann abgearbeitet). Zählt in die Billable-Quote, nicht in die FZA-Balance und Rollstunden; Budget und Abarbeitung unter Pre-Booked</dd>
+            <dt>Roll +</dt><dd>Rollstunden an Wochenende/Feiertag: fakturiert + internationale Reise (max. 8 h); ✓ = in SuccessFactors genehmigt</dd>
           </dl>
           <h4>Sonst</h4>
           <dl>
+            <dt>Oben</dt><dd>Vorwoche (Kopf „KW“ anklicken = ein-/ausblenden)</dd>
             <dt>Raster</dt><dd>15 min, Blöcke rutschen lückenlos nach oben</dd>
             <dt>Alt+← / →</dt><dd>Woche wechseln</dd>
             <dt>← ↑ ↓ →</dt><dd>zur Nachbarbuchung springen (↑/↓ im Tag, ←/→ Nachbartag)</dd>
@@ -104,23 +107,38 @@
     </section>
   </div>
 
+
   <output id="fzaBalance" aria-atomic="true" title="Freizeitausgleich für die gewählte Woche und ihre Vorwoche">
     <span id="fzaPeriod" class="muted"></span>
     <span>FZA-Balance <strong id="fzaValue"></strong></span>
   </output>
   <div id="toast" class="toast"></div>
-  <dialog id="ledgerDlg" class="ledger-dlg">
+  <dialog id="sapBusy" class="sap-dlg" aria-labelledby="sapBusyTitle" aria-describedby="sapBusyText">
+    <div class="sap-progress">
+      <div>
+        <h3 id="sapBusyTitle">SAP-Sync</h3>
+        <div id="sapBusyText" role="status"></div>
+      </div>
+    </div>
+    <ol aria-label="Fortschritt">
+      <li>Laden</li>
+      <li>Prüfen</li>
+      <li>Übertragen</li>
+    </ol>
+    <div id="sapDelta" class="sap-dlg-body"></div>
+  </dialog>
+  <dialog id="sapDlg" class="sap-dlg">
     <form method="dialog">
-      <h3 id="ledgerDlgTitle"></h3>
-      <div id="ledgerDlgBody" class="ledger-dlg-body"></div>
+      <h3>YATS beenden?</h3>
+      <div id="sapDlgBody" class="sap-dlg-body"></div>
       <menu>
-        <button id="ledgerDlgCancel" value="cancel">Abbrechen</button>
-        <button id="ledgerDlgOk" value="ok" class="primary">OK</button>
+        <button value="cancel">Abbrechen</button>
+        <button value="ok" class="primary">Beenden</button>
       </menu>
     </form>
   </dialog>
-  <script src="runtime.js?v=ad6041609c77"></script>
-  <script src="brands.js?v=67731da73882"></script>
-  <script src="app.js?v=0b7fa5c822b4"></script>
+  <script src="brands.js"></script>
+  <script src="sap-log.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <script src="runtime.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YATS – SAP-Sync-Verlauf</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="history">
+  <header class="bar">
+    <button id="back" class="back" title="Zurück zur Zeiterfassung (Alt+←)">‹ Zeiterfassung</button>
+    <b>SAP-Sync-Verlauf</b>
+  </header>
+  <main>
+    <div class="muted">Demo · erfundene Daten, kein SAP-Sync · Neueste Läufe zuerst</div>
+    <div id="runs">Verlauf wird geladen …</div>
+  </main>
+  <script src="back.js"></script>
+  <script src="sap-log.js"></script>
+  <script src="verlauf.js"></script>
+</body>
+</html>

@@ -1,17 +1,15 @@
 <!doctype html>
 <html lang="de">
 <head>
-  <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
-  <meta name="referrer" content="no-referrer">
-  <link rel="icon" href="data:,">
+  <script src="runtime.js"></script>
+  <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>yats - YetAnotherTimesheet App – Analytics</title>
-  <link rel="stylesheet" href="style.css?v=caa059cbf49c">
-  <link rel="stylesheet" href="analytics.css?v=656a23b51c2a">
+  <title>YATS – Analytics</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="analytics.css">
 </head>
-<body class="ax" spellcheck="false">
-  <div class="demo-note"><b>yats - YetAnotherTimesheet App</b> Deine Eingaben werden weder gespeichert noch gesendet. Zum Zurücksetzen die Zeiterfassung neu laden.</div>
+<body class="ax">
   <header class="bar">
     <button id="back" class="back" title="Zurück zur Zeiterfassung (Alt+←)">‹ Zeiterfassung</button>
     <b>Analytics</b>
@@ -23,10 +21,10 @@
       <button data-p="month">Dieser Monat</button>
       <button data-p="lastmonth">Vormonat</button>
     </div>
-    <label class="muted">von <input autocomplete="off" type="date" id="from"></label>
-    <label class="muted">bis <input autocomplete="off" type="date" id="to"></label>
+    <label class="muted">von <input type="date" id="from"></label>
+    <label class="muted">bis <input type="date" id="to"></label>
     <input id="q" class="find" type="search" placeholder="Freitext-Filter" autocomplete="off"
-      title="Alle Wörter müssen in Kunde, Projekt, Arbeitspaket, Rolle, Texten, Ort oder Belegnr. vorkommen">
+      title="Alle Wörter müssen in Kunde, Projekt, Arbeitspaket, Rolle, Texten, Ort oder SAP-Nr. vorkommen">
     <div class="spacer"></div>
     <span id="total" class="muted"></span>
     <button id="reset" title="Layout, Filter und Zeitraum zurücksetzen">Zurücksetzen</button>
@@ -56,8 +54,8 @@
             <option value="label">nach Bezeichnung</option><option value="desc">nach Summe absteigend</option>
             <option value="asc">nach Summe aufsteigend</option>
           </select></label>
-          <label><input autocomplete="off" type="checkbox" id="heat"> Heatmap</label>
-          <label><input autocomplete="off" type="checkbox" id="subtotals" checked> Zwischensummen</label>
+          <label><input type="checkbox" id="heat"> Heatmap</label>
+          <label><input type="checkbox" id="subtotals" checked> Zwischensummen</label>
         </div>
       </div>
 
@@ -89,9 +87,8 @@
 
   <div id="pop" class="pop" hidden></div>
   <div id="tip" class="tip" hidden></div>
-  <script src="runtime.js?v=ad6041609c77"></script>
-  <script src="brands.js?v=67731da73882"></script>
-  <script src="analytics.js?v=5307bcc64e56"></script>
-  <script src="back.js?v=e16611b7a9fa"></script>
+  <script src="brands.js"></script>
+  <script src="analytics.js"></script>
+  <script src="back.js"></script>
 </body>
 </html>

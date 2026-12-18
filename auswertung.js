@@ -1,4 +1,4 @@
-// Auswertungsfenster: Billable-Quote und Rollstunden.
+// Auswertungsfenster: liest /api/analysis (lib/analysis.js) – Billable-Quote und Rollstunden.
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const h = n => (Math.round(n * 100) / 100).toLocaleString('de-DE', { maximumFractionDigits: 2 });
@@ -12,7 +12,8 @@ let data = null, entries = [];
 let year = new Date().getFullYear(); // null = gesamt
 
 async function load() {
-  [data, { entries }] = await Promise.all([Yats.call('analysis'), Yats.call('entries')]);
+  await uiReady;
+  [data, { entries }] = await Promise.all([fetch('/api/analysis').then(r => r.json()), fetch('/api/entries').then(r => r.json())]);
   if (year !== null && !data.years[year]) year = Number(Object.keys(data.years).sort().pop());
   render();
 }
@@ -43,7 +44,7 @@ function kpi(k, v, s = '', cls = '') {
 
 function renderKpis() {
   const s = totals();
-  // Rollstunden durchgehend in Stunden; Zeitkonto (Tage) × 8, Tage nur als Zusatz
+  // Rollstunden durchgehend in Stunden; HR-Export (Tage) × 8, Tage nur als Zusatz
   const worked = s.rollHours, approved = s.approved * 8, open = worked - approved;
   const roll = data.roll;
   const days = hrs => `= ${d(hrs / 8)} Tage`;
@@ -54,7 +55,7 @@ function renderKpis() {
     kpi('Rollstunden genehmigt', h(approved) + ' h', `${days(approved)} · `
       + (open > 0.01 ? `<span class="neg">${h(open)} h noch nicht genehmigt</span>`
         : open < -0.01 ? `<span class="warn">${h(-open)} h mehr genehmigt als gearbeitet</span>` : '<span class="pos">alles genehmigt</span>')),
-    roll.balance != null ? kpi('Roll-Konto (lokal)', h(roll.balance * 8) + ' h',
+    roll.balance != null ? kpi('Roll-Konto (SuccessFactors)', h(roll.balance * 8) + ' h',
       `${days(roll.balance * 8)} · Stand ${dmy(roll.balanceAsOf)}` + (roll.takenDays ? ` · ${h(roll.takenDays * 8)} h genommen` : ''), 'hero') : '',
   ].join('');
 }
@@ -99,8 +100,7 @@ const label = k => MONTHS[+k.slice(5) - 1] + ' ' + k.slice(0, 4);
 // gestapelt in den Kundenfarben (brands.js)
 function renderCustomers() {
   const until = data.until.slice(0, 7);
-  const customerTravel = e => e.customerTravel ?? (e.projectId ? !e.projectId.startsWith('BÜRO-') : !/^Kicherbüro\b/i.test(e.customer || ''));
-  const billed = e => (e.invoiced || 0) + (e.travel && customerTravel(e) ? e.travel : 0);
+  const billed = e => (e.invoiced || 0) + (e.travel && (e.projectId ? !e.projectId.startsWith('I-') : !/^cbs\b/i.test(e.customer || '')) ? e.travel : 0);
   const per = new Map(), tot = new Map();
   for (const e of entries) {
     const m = e.date.slice(0, 7), v = billed(e);
@@ -149,6 +149,7 @@ function renderWeeks() {
     <th>frei fakt.</th><th>frei Reise</th><th>Rollstunden</th><th>genehmigt</th><th></th></tr>`;
   const rows = ws.slice().reverse().map(w => {
     const badge = !(w.rollHours || w.rollApprovedDays) ? ''
+      : w.assumed ? '<span class="badge assumed" title="vor 2026: genehmigt = gearbeitet angenommen">angenommen</span>'
       : `<span class="badge ${w.rollCheck.replace(' ', '')}">${w.rollCheck}</span>`;
     const travelNote = w.offTravel ? `${h(w.offTravel)}${w.offTravelIntl ? ' (intl. ' + h(w.offTravelIntl) + ')' : ' (Inland)'}` : '';
     return `<tr><td>${w.year}/${String(w.week).padStart(2, '0')}</td><td class="l">${dm(w.monday)}–${dm(w.days[6].date)}</td>
@@ -163,11 +164,11 @@ function renderRoll() {
   const inYear = r => year === null || (r.date || r.matchedDate || r.posted || '').startsWith(String(year));
   const list = data.roll.entries.filter(inYear)
     .sort((a, b) => String(b.date || b.matchedDate || b.posted).localeCompare(String(a.date || a.matchedDate || a.posted)));
-  // Zeitkonto führt Tage (z. B. 0,5625) – hier in Stunden (× 8), Tage im Tooltip
+  // HR-Export führt Tage (z. B. 0,5625) – hier in Stunden (× 8), Tage im Tooltip
   const head = '<tr><th>Gearbeitet</th><th>Stunden</th><th>Art</th><th>Gebucht</th><th>Saldo danach</th><th>Request</th><th>Kommentar</th></tr>';
   $('roll').innerHTML = `<thead>${head}</thead><tbody>${list.map(r => `<tr>
     <td>${r.date ? dmy(r.date) : r.matchedDate ? `<span title="ohne Datum im Export – über die Stunden zugeordnet">${dmy(r.matchedDate)}*</span>` : '–'}</td>
-    <td class="${r.days < 0 ? 'neg' : ''}" title="${d(r.days)} Tage laut Zeitkonto">${h(r.days * 8)} h</td><td class="l">${esc(r.kind)}</td>
+    <td class="${r.days < 0 ? 'neg' : ''}" title="${d(r.days)} Tage laut HR-Export">${h(r.days * 8)} h</td><td class="l">${esc(r.kind)}</td>
     <td>${dmy(r.posted)}</td><td title="${r.balanceAfter != null ? d(r.balanceAfter) + ' Tage' : ''}">${r.balanceAfter != null ? h(r.balanceAfter * 8) + ' h' : ''}</td><td>${esc(r.requestId)}</td>
     <td class="l">${esc(r.comment)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Keine Rollstunden in diesem Zeitraum.</td></tr>'}</tbody>`;
 }

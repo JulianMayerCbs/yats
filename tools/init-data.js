@@ -1,32 +1,52 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { resolveDir, validateDir, json } = require('../lib/config');
+const { resolveDir, suggestedDir, validateDir, externalDir, json } = require('../lib/config');
 const root = path.join(__dirname, '..');
 const source = path.join(__dirname, '..', 'examples', 'data');
 const tables = ['buchungen', 'projekte', 'kalender', 'rollstunden', 'budget'];
 
-function setupState(env = process.env, base = root) {
+function setupState(env = process.env, base = root, lookup) {
   const fixed = env.YATS_DATA_DIR !== undefined || fs.existsSync(path.join(base, 'yats.local.json'));
   let dir;
-  try { dir = resolveDir(env, undefined, base); }
-  catch (err) {
+  try {
+    dir = fixed ? resolveDir(env, lookup, base) : suggestedDir(lookup, base);
+    if (!fs.existsSync(dir)) return { dir, fixed };
+    dir = validateDir(dir, base);
+  } catch (err) {
     if (fixed) throw err;
-    return { dir: '', fixed };
+    return { dir: path.join(require('node:os').homedir(), 'Zeiterfassung'), fixed };
   }
   return fs.readdirSync(dir).length ? null : { dir, fixed };
 }
 
-function initialize({ dir, sap, demo = false, link = false }, base = root) {
-  dir = validateDir(dir, base);
+function targetDir(dir, base = root) {
+  if (typeof dir !== 'string' || !path.isAbsolute(dir) ||
+      (process.platform === 'win32' && !/^(?:[a-z]:[\\/]|\\\\)/i.test(dir)))
+    throw Error('Absoluten Ordnerpfad angeben.');
+  dir = path.resolve(dir);
+  if (fs.existsSync(dir)) return validateDir(dir, base);
+  const parent = fs.realpathSync(path.dirname(dir));
+  return externalDir(path.join(parent, path.basename(dir)), base);
+}
+
+function initialize({ dir, sap, demo = false, link = false, snapshot, previousDir }, base = root) {
+  dir = targetDir(dir, base);
+  const missing = !fs.existsSync(dir);
+  if (missing) fs.mkdirSync(dir);
   const created = [];
   function create(file, text) {
-    fs.writeFileSync(file, text, { flag: 'wx', flush: true });
+    const fd = fs.openSync(file, 'wx');
     created.push(file);
+    try {
+      fs.writeFileSync(fd, text);
+      fs.fsyncSync(fd);
+    } finally { fs.closeSync(fd); }
   }
   try {
+    dir = validateDir(dir, base);
     if (fs.readdirSync(dir).length) {
-      if (!link || sap) throw Error('Für neue Daten oder SAP-Einstellungen einen leeren Ordner wählen.');
+      if (!link || sap || snapshot) throw Error('Für neue Daten oder SAP-Einstellungen einen leeren Ordner wählen.');
       const { headers, validateSettings, validateHeader } = require('../lib/schema');
       for (const name of [...Object.keys(headers), 'config.json']) {
         const file = path.join(dir, name);
@@ -35,6 +55,8 @@ function initialize({ dir, sap, demo = false, link = false }, base = root) {
         if (name === 'config.json') validateSettings(json(file));
         else validateHeader(name, fs.readFileSync(file, 'utf8'));
       }
+    } else if (snapshot) {
+      for (const [name, text] of snapshot) create(path.join(dir, name), text);
     } else {
       const settings = json(path.join(root, 'config.example.json'));
       if (sap) {
@@ -53,11 +75,23 @@ function initialize({ dir, sap, demo = false, link = false }, base = root) {
       }
       create(path.join(dir, 'config.json'), JSON.stringify(settings, null, 2) + '\n');
     }
-    if (link) create(path.join(base, 'yats.local.json'), JSON.stringify({ dataDir: dir }) + '\n');
+    if (link) {
+      const pointer = path.join(base, 'yats.local.json');
+      const text = JSON.stringify({ dataDir: dir }) + '\n';
+      if (snapshot && fs.existsSync(pointer)) {
+        if (resolveDir({}, undefined, base) !== previousDir)
+          throw Object.assign(Error('Datenordner geändert. YATS neu starten.'), { status: 409 });
+        const tmp = pointer + '.tmp';
+        create(tmp, text);
+        fs.renameSync(tmp, pointer);
+      } else create(pointer, text);
+    }
   } catch (err) {
     for (const file of created.reverse()) fs.unlinkSync(file);
+    if (missing && !fs.readdirSync(dir).length) fs.rmdirSync(dir);
     throw err;
   }
+  return dir;
 }
 
 async function chooseFolder() {
@@ -74,4 +108,4 @@ async function chooseFolder() {
 }
 
 if (require.main === module) initialize({ dir: resolveDir(), demo: process.argv.includes('--demo') });
-module.exports = { setupState, initialize, chooseFolder };
+module.exports = { setupState, initialize, chooseFolder, targetDir };

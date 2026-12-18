@@ -1298,21 +1298,24 @@ async function sapCall(path, body = {}) {
   if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
   return j;
 }
-function initWeek() {
-  const monday = store('showPrev') === false ? state.weekStart : addDays(state.weekStart, -7);
-  return { week: isoWeek(monday), year: addDays(monday, 3).getFullYear() };
-}
 $('sapInit').onclick = () => {
-  const { week, year } = initWeek();
+  const year = new Date().getFullYear();
+  const dir = $('initDir'), from = $('initFrom');
   const dialog = $('initDialog'), start = $('initStart'), cancel = $('initCancel');
   const status = $('initStatus'), progress = $('initProgress');
   let running = false, stop = false;
-  $('initRange').textContent = `Obere Woche: KW ${week}/${year} · 01.01.${year} – 31.12.${year}`;
+  dir.value = ui.dataDir;
+  dir.readOnly = !!ui.fixedDir;
+  $('initHint').textContent = ui.fixedDir ? 'Durch YATS_DATA_DIR vorgegeben.' :
+    'Für einen Wechsel einen neuen oder leeren privaten Ordner außerhalb des Repositories wählen.';
+  from.value = `${year}-01-01`;
+  from.max = `${year}-12-31`;
+  $('initRange').textContent = `Bis einschließlich 31.12.${year} werden Buchungen, Kalender und Projekte nur gelesen. Keine Übertragung an SAP.`;
   $('initConflicts').textContent = '';
   status.textContent = '';
   progress.value = 0;
-  start.hidden = cancel.disabled = false;
-  start.textContent = 'Jahr einlesen';
+  start.hidden = cancel.disabled = dir.disabled = from.disabled = false;
+  start.textContent = 'Zeitraum einlesen';
   cancel.textContent = 'Abbrechen';
   cancel.onclick = () => {
     if (!running) return dialog.close();
@@ -1321,46 +1324,58 @@ $('sapInit').onclick = () => {
     cancel.textContent = 'Abbruch vorgemerkt …';
   };
   dialog.oncancel = event => {
-    if (running) { event.preventDefault(); cancel.onclick(); }
+    if (running) { event.preventDefault(); if (!cancel.disabled) cancel.onclick(); }
   };
   start.onclick = async () => {
-    if (running) return;
-    running = true;
+    if (running || !dir.reportValidity() || !from.reportValidity()) return;
+    running = dir.disabled = from.disabled = true;
     stop = false;
     progress.value = 0;
     $('initConflicts').textContent = '';
     start.hidden = true;
     cancel.textContent = 'Nach diesem Monat abbrechen';
-    let count = 0, attempted = false;
-    const conflicts = [];
+    let completed = 0, success = false;
     try {
       status.textContent = 'Letzte Änderungen speichern …';
       while (savePending) await new Promise(resolve => setTimeout(resolve, 100));
       if (saveError) throw Error(saveError);
-      for (let month = 1; month <= 12 && !stop; month++) {
-        status.textContent = `Monat ${month}/12 wird geladen …`;
-        attempted = true;
-        const result = await sapCall('/api/sap/initialize', { year, month });
-        count += result.sapRows;
-        conflicts.push(...result.conflicts.map(c => `${c.date} (${c.status})`));
-        progress.value = month;
+      const step = body => sapCall('/api/sap/initialize', body);
+      let next = from.value, token;
+      progress.max = (year - Number(next.slice(0, 4))) * 12 + 13 - Number(next.slice(5, 7));
+      while (next && !stop) {
+        status.textContent = `${next.slice(5, 7)}/${next.slice(0, 4)} wird geladen (${completed + 1}/${progress.max}) …`;
+        const part = await step(token ? { token } : { dir: dir.value.trim(), from: from.value });
+        token = part.token;
+        next = part.next;
+        progress.max = part.total;
+        progress.value = completed = part.completed;
       }
-      status.textContent = `${progress.value === 12 ? 'Fertig' : 'Abgebrochen – erneuter Start möglich'}: ${progress.value}/12 Monate, ${count} SAP-Buchungen.`;
-    } catch (err) {
-      status.textContent = `Nach ${progress.value}/12 Monaten gestoppt: ${err.message} Danach erneut starten.`;
-    } finally {
+      if (stop) {
+        if (token) await step({ token, cancel: true });
+        status.textContent = 'Abgebrochen. Keine Daten übernommen.';
+        return;
+      }
+      cancel.disabled = true;
+      status.textContent = 'Daten lokal speichern …';
+      const result = await step({ token });
+      success = true;
+      ui.dataDir = dir.value = result.dir;
+      status.textContent = `Fertig: ${completed} ${completed === 1 ? 'Monat' : 'Monate'}, ${result.sapRows} SAP-Buchungen.`;
+      const conflicts = result.conflicts.map(c => `${c.date} (${c.status})`);
       if (conflicts.length) $('initConflicts').textContent = `${conflicts.length} Konflikt(e) – SAP-Gegenstück fehlt, lokal erhalten: ${conflicts.join(', ')}`;
-      if (attempted && !saveError) {
-        try {
-          await fetchEntries();
-          undoStack.length = 0;
-          state.selected = null;
-          render();
-        } catch (err) { status.textContent += ` Bitte neu laden: ${err.message}`; }
-      }
+      try {
+        await fetchEntries();
+        undoStack.length = 0;
+        state.selected = null;
+        render();
+      } catch (err) { status.textContent += ` Bitte neu laden: ${err.message}`; }
+    } catch (err) {
+      status.textContent = `Nach ${completed} Monaten gestoppt: ${err.message}`;
+    } finally {
       running = cancel.disabled = false;
-      if (progress.value < 12 && !saveError && !$('sapInit').disabled) {
-        start.textContent = 'Jahr erneut einlesen';
+      if (!success && !saveError && !$('sapInit').disabled) {
+        dir.disabled = from.disabled = false;
+        start.textContent = 'Zeitraum erneut einlesen';
         start.hidden = false;
       }
       cancel.textContent = 'Schließen';

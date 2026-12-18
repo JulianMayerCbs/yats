@@ -34,8 +34,12 @@ Beispielwerte ohne echtes System: `config.example.json`. Nach ?nderungen am `con
 ## Ablauf
 
 Ohne Buchungen und Projekte zeigt YATS **SAP initialisieren …**, sonst nur **SAP-Sync**.
-Die Initialisierung liest das Kalenderjahr der obersten sichtbaren ISO-Woche in zwölf
-Monatsabschnitten, ohne Übertragung. Bei eingeklappter Vorwoche zählt die Hauptwoche.
+Im Dialog den absoluten Datenordner und das Startdatum (Standard: 1. Januar des
+aktuellen Jahres) prüfen. Die Initialisierung liest ab dem gewählten Tag bis zum
+31. Dezember des aktuellen Jahres in einzelnen Monatsabschnitten, ohne Übertragung.
+Der Fortschritt zählt gelesene Monate. Bis zum abschließenden Speichern liegen die
+Ergebnisse nur im Arbeitsspeicher. Bei Abbruch oder unvollständigem SAP-Kalender
+bleibt der bisherige Stand erhalten. „Zeitraum erneut einlesen“ beginnt von vorn.
 Die letzte Spalte `Buchbar` in `projekte.csv` zeigt, ob das Ziel im aktuellen oder folgenden
 Monat vorkommt. Ältere Dateien ohne diese Spalte bleiben lesbar. Details zum
 [ersten Start](../README.md#erster-start--sap-initialisieren).

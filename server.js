@@ -2,7 +2,8 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { setupState, initialize, chooseFolder } = require('./tools/init-data');
+const { setupState, initialize, chooseFolder, targetDir } = require('./tools/init-data');
+const { randomUUID } = require('node:crypto');
 let setup = setupState();
 let data, api;
 function openData() {
@@ -16,6 +17,39 @@ const hosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`]);
 const publicDir = path.join(__dirname, 'public');
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.ico': 'image/x-icon' };
 let busy = false;
+let pendingImport;
+
+async function importStep({ dir, from, token, cancel }) {
+  let run = pendingImport;
+  if (token === undefined) {
+    if (run) throw Error('Initialisierung läuft bereits. Bitte kurz warten.');
+    dir = targetDir(dir);
+    if (dir !== data.dir) {
+      if (data.fixedDir) throw Error('YATS_DATA_DIR gibt den Ordner vor.');
+      if (!api.status().needsInitialization)
+        throw Error('Ordnerwechsel nur vor der ersten Buchung oder dem ersten Projekt möglich.');
+      if (fs.existsSync(dir) && fs.readdirSync(dir).length) throw Error('Einen leeren Datenordner wählen.');
+    }
+    run = { revision: data.revision(), steps: require('./tools/sap').initializeRange(from, dir) };
+  } else if (!run || run.token !== token) {
+    throw Error('Initialisierung abgelaufen. Zeitraum erneut einlesen.');
+  }
+  clearTimeout(run.timer);
+  pendingImport = null;
+  if (cancel) return { cancelled: true };
+  data.assertCurrent(run.revision);
+  try {
+    const { value, done } = await run.steps.next();
+    if (done) return { ...value, dir: data.dir };
+    run.token = randomUUID();
+    run.timer = setTimeout(() => { pendingImport = null; }, 60000);
+    pendingImport = run;
+    return { ...value, token: run.token };
+  } catch (err) {
+    if (err.status || err.code) throw err;
+    throw Object.assign(Error('SAP-Daten fehlen oder sind unvollständig. Sitzung und Monat prüfen.'), { status: 502 });
+  }
+}
 
 function log() {
   return fs.existsSync(data.file('sap-log.json')) ? JSON.parse(data.read('sap-log.json')) : [];
@@ -32,11 +66,7 @@ async function modify(route, body) {
   }
   if (route === 'POST /api/sap/initialize') {
     if (!data.sapEnabled) throw Error('SAP ist nicht eingerichtet.');
-    try { return await require('./tools/sap').initializeMonth(body.year, body.month); }
-    catch (err) {
-      if (err.status || err.code) throw err;
-      throw Object.assign(Error('SAP-Daten fehlen oder sind unvollständig. Sitzung und Monat prüfen.'), { status: 502 });
-    }
+    return importStep(body);
   }
   if (route === 'POST /api/sap/sync' || route === 'POST /api/sap/transfer') {
     if (!data.sapEnabled) throw Error('SAP ist nicht eingerichtet.');

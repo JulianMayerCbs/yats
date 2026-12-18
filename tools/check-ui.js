@@ -11,7 +11,8 @@ function check(dir) {
     new vm.Script(read(file), { filename: file });
   }
   const html = read('index.html');
-  for (const id of ['fzaBalance', 'fzaPeriod', 'fzaValue', 'sapSync', 'sapHistory', 'openAnalysis']) {
+  for (const id of ['fzaBalance', 'fzaPeriod', 'fzaValue', 'sapSync', 'sapHistory', 'openAnalysis',
+    'sapInit', 'initDialog', 'initDir', 'initFrom', 'initStart', 'initCancel', 'initProgress', 'initStatus']) {
     assert.equal(html.split(`id="${id}"`).length, 2, `Genau ein Element #${id} erwartet`);
   }
   assert.doesNotMatch(read('auswertung.html') + read('auswertung.js'), /\bfz[av]\b/i);

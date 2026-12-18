@@ -9,8 +9,10 @@ ist nur bis Mittwoch bebucht. Alle Buchungen sind lokal und enthalten keine SAP-
 ## Erster Start / SAP initialisieren
 
 1. Unter Windows mit Node.js 24 `start.cmd` öffnen. Findet YATS noch keinen Datenordner,
-   einen privaten, leeren Ordner außerhalb des Checkouts auswählen oder den absoluten Pfad
-   eingeben. Einen vollständigen YATS-Ordner ohne neue SAP-Einstellungen verknüpfen.
+   schlägt der Assistent den Ordner aus `yats.json` im passenden OneDrive vor, sonst
+   `Zeiterfassung` im Benutzerverzeichnis. Einen privaten, leeren Ordner außerhalb des
+   Checkouts auswählen oder den absoluten Pfad eingeben. Der letzte Unterordner darf
+   fehlen. Einen vollständigen YATS-Ordner ohne neue SAP-Einstellungen verknüpfen.
    Bei einem fehlerhaften expliziten Pfad diesen zuerst korrigieren.
 2. Für einen neuen Ordner optional das `sap`-Objekt der **internen** JSON-Vorlage einfügen.
    Die Werte aus `config.example.json` sind nur Beispiele. Keine Passwörter oder Sitzungsdaten
@@ -21,20 +23,26 @@ ist nur bis Mittwoch bebucht. Alle Buchungen sind lokal und enthalten keine SAP-
    Danach öffnet sich direkt der Kalender. Solange **weder Buchungen noch Projekte**
    vorhanden sind, zeigt YATS nur **SAP initialisieren …**. Ohne SAP-Konfiguration oder
    im Lesemodus ist die jeweilige Aktion deaktiviert.
-4. Zur gewünschten Woche wechseln und **SAP initialisieren …** wählen. Maßgeblich ist die
-   oberste sichtbare Woche (bei ausgeblendeter Vorwoche die Hauptwoche). Ihr Donnerstag
-   bestimmt das Jahr. Den Zeitraum 01.01.–31.12. prüfen und „Jahr einlesen“ bestätigen.
+4. **SAP initialisieren …** wählen. Den vorgeschlagenen Datenordner prüfen und das
+   Startdatum festlegen (Vorgabe: 1. Januar des aktuellen Jahres). „Zeitraum einlesen“
+   liest ab diesem Tag bis einschließlich 31. Dezember des aktuellen Jahres, auch über
+   mehrere Jahre. Die angezeigte Kalenderwoche spielt keine Rolle.
    Bei Bedarf im SAP-Launchpad anmelden. Anders als **SAP-Sync** liest der Lauf nur aus SAP
    und überträgt nichts. Sobald Buchungen oder Projekte vorliegen, erscheint nach dem Lauf
    ohne Neustart nur **SAP-Sync**. Das gilt auch beim Öffnen eines befüllten Ordners.
 
-Jeder Monat aktualisiert Buchungen, Sollzeiten, Feiertage und Projekte. Ziele aus dem aktuellen
+Zum Ordnerwechsel im Dialog einen neuen oder leeren Ordner angeben. Erst nach vollständigem
+Einlesen übernimmt YATS die lokalen Einstellungen und Tabellen dorthin und aktualisiert
+`yats.local.json`. Der alte Ordner bleibt erhalten. Ein per `YATS_DATA_DIR` erzwungener
+Pfad ist fest; zum Wechsel die Variable ändern oder entfernen und YATS neu starten.
+
+YATS liest Buchungen, Sollzeiten, Feiertage und Projekte monatsweise. Ziele aus dem aktuellen
 oder folgenden Monat sind buchbar; frühere Ziele bleiben grau sichtbar. SAP entscheidet
 endgültig. Offene Vormerkungen bleiben erhalten. Fehlende SAP-Gegenstücke vor dem nächsten
-normalen Sync prüfen. „Nach diesem Monat abbrechen“ lässt abgeschlossene Monate bestehen.
-Bei Abbruch oder Fehlern ggf. erneut anmelden und im noch offenen Dialog „Jahr erneut einlesen“
-wählen. Nach dem Schließen steht bei einem teilweise befüllten Ordner nur noch der Sync bereit.
-Es gibt keine Fortschrittsdatei; bereits gelesene SAP-Zeilen werden abgeglichen, nicht verdoppelt.
+normalen Sync prüfen. „Nach diesem Monat abbrechen“ verwirft den gesamten Leselauf.
+Bei Abbruch oder Lesefehlern ggf. erneut anmelden und „Zeitraum erneut einlesen“ wählen.
+Erst nach dem letzten Monat speichert YATS die Tabellen; bei einem Schreibfehler versucht
+es, schon ersetzte Dateien zurückzusetzen. Das schützt nicht vor einem Systemabsturz.
 
 ## Windows manuell einrichten
 

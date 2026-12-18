@@ -35,13 +35,14 @@ function defaultRange() {
   return [iso(new Date(monday - 7 * 864e5)), iso(new Date(+monday + 13 * 864e5))];
 }
 
+function parseDay(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
+  const date = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value ? +date : NaN;
+}
+
 function syncRequestRange(from, to) {
   if (from === undefined && to === undefined) return defaultRange();
-  function parseDay(value) {
-    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return NaN;
-    const date = new Date(value + 'T00:00:00Z');
-    return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value ? +date : NaN;
-  }
   const start = parseDay(from);
   const end = parseDay(to);
   if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || end - start >= 21 * 864e5)
@@ -51,33 +52,50 @@ function syncRequestRange(from, to) {
 
 const hs = s => { let h = 0; for (const c of s) h = (h * 31 + c.codePointAt(0)) >>> 0; return h; };
 
-// Buchbare Ziele (projekte.csv) aus SAP auffrischen – nur schreiben, wenn sich etwas geändert hat
-async function refreshProjects(month) {
+function activeMonths() {
   const now = new Date();
   const first = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1)).toISOString().slice(0, 10);
-  const dates = [first, api.addDays(first, 40)];
-  const rows = await api.projectRows(dates);
-  const historical = month && !dates.some(d => d.slice(0, 7) === month.slice(0, 7)) ? await api.projectRows([month]) : [];
+  return [first, api.addDays(first, 40)];
+}
+
+async function refreshProjects() {
+  const rows = await api.projectRows(activeMonths());
   const old = data.read('projekte.csv');
-  const csv = api.projectCsv(rows, old, historical);
-  if ((!month && !rows.length) || old === csv) return { count: rows.length, changed: false };
+  const csv = api.projectCsv(rows, old);
+  if (!rows.length || old === csv) return { count: rows.length, changed: false };
   data.write('projekte.csv', csv);
   return { count: rows.length, changed: true };
 }
 
-async function initializeMonth(year, month) {
-  if (!Number.isInteger(year) || year < 1000 || year > 9998 || !Number.isInteger(month) || month < 1 || month > 12)
-    throw Object.assign(Error('Ungültiges Jahr oder Monat.'), { status: 400 });
-  const [from, to] = api.months(`${year}-01-01`, `${year}-12-31`)[month - 1];
+async function* initializeRange(from, dir) {
+  const to = `${new Date().getFullYear()}-12-31`;
+  if (!Number.isFinite(parseDay(from)) || from < '1000-01-01' || from > to)
+    throw Object.assign(Error('Gültiges Startdatum bis Ende des aktuellen Jahres angeben.'), { status: 400 });
+  const months = api.months(from, to);
+  const dates = activeMonths();
+  const rows = [], calendar = [], historical = [];
   await edge.connect();
   api.begin();
-  const { rows, calendar } = await api.read(from, to);
-  const days = new Set(calendar.map(([date]) => date));
-  for (let date = from; date <= to; date = api.addDays(date, 1))
-    if (!days.has(date)) throw Error('SAP-Kalender unvollständig. Kein Abgleich.');
-  const projects = await refreshProjects(from);
-  const result = store.syncSap(from, to, rows, { protectOpen: true });
-  return { ...result, projects, calendar: require('../lib/calendar').merge(calendar) };
+  const active = await api.projectRows(dates);
+  for (const [index, [a, b]] of months.entries()) {
+    const part = await api.read(a, b);
+    const days = new Set(part.calendar.map(([date]) => date));
+    for (let date = a; date <= b; date = api.addDays(date, 1))
+      if (!days.has(date)) throw Error('SAP-Kalender unvollständig. Kein Abgleich.');
+    if (!dates.some(d => d.slice(0, 7) === a.slice(0, 7))) historical.push(...await api.projectRows([a]));
+    rows.push(...part.rows);
+    calendar.push(...part.calendar);
+    // Auch nach dem letzten Monat erst beim nächsten Aufruf speichern: Abbruch bleibt bis dahin möglich.
+    yield { completed: index + 1, total: months.length, next: months[index + 1]?.[0] };
+  }
+  const cal = require('../lib/calendar');
+  try {
+    return data.applyImport(dir, () => {
+      data.write('projekte.csv', api.projectCsv(active, data.read('projekte.csv'), historical));
+      const result = store.syncSap(from, to, rows, { protectOpen: true });
+      return { ...result, calendar: cal.merge(calendar) };
+    });
+  } finally { cal.refresh(); }
 }
 
 async function sync(from, to, { check = false } = {}) {
@@ -142,7 +160,7 @@ async function transfer(submit) {
     deleted: ok.filter(r => r.delete).map(r => r.id), failed: results.filter(r => r.ok === false).length, marked, resync };
 }
 
-module.exports = { connect: edge.connect, sync, initializeMonth, transfer, refreshProjects, defaultRange, syncRequestRange, SessionError: edge.SessionError };
+module.exports = { connect: edge.connect, sync, initializeRange, transfer, refreshProjects, defaultRange, syncRequestRange, SessionError: edge.SessionError };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

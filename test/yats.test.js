@@ -65,12 +65,12 @@ test('Sperre bei Umbenennung erneut versuchen, konkurrierende Änderung erhalten
   assert.equal(fs.existsSync(data.file('.yats.lock')), false);
 });
 
-async function startServer(t, args = ['server.js'], dir = tmp) {
+async function startServer(t, args = ['server.js'], dir = tmp, cwd = root) {
   const listener = require('node:net').createServer().listen(0, '127.0.0.1');
   await once(listener, 'listening');
   const port = listener.address().port;
   await new Promise(resolve => listener.close(resolve));
-  const server = spawn(process.execPath, args, { cwd: root, env: { ...process.env, YATS_DATA_DIR: dir, PORT: String(port) } });
+  const server = spawn(process.execPath, args, { cwd, env: { ...process.env, YATS_DATA_DIR: dir, PORT: String(port) } });
   t.after(() => server.kill());
   await Promise.race([once(server.stdout, 'data'), once(server, 'exit').then(() => { throw Error('Serverstart fehlgeschlagen.'); })]);
   return `http://127.0.0.1:${port}/api/`;
@@ -111,6 +111,56 @@ test('Erststart nur lokal, Festpfad beachten und bestehende Daten nur verknüpfe
   fs.unlinkSync(path.join(dir, 'budget.csv'));
   assert.throws(() => initialize({ dir, link: true }, base), /vollständiger/);
   assert.equal(fs.existsSync(path.join(dir, 'budget.csv')), false);
+});
+
+test('Initialisierung: Ordnerwechsel erst nach vollständigem Import, Abbruch und Wiederholung', async t => {
+  const { setupState, initialize } = require('../tools/init-data');
+  const base = fs.mkdtempSync(path.join(tmp, 'app-'));
+  for (const name of ['lib', 'tools', 'server.js']) fs.cpSync(path.join(root, name), path.join(base, name), { recursive: true });
+  fs.writeFileSync(path.join(base, 'yats.json'), JSON.stringify({ oneDriveAccount: 'Test', folder: 'Neu' }));
+  const dir = path.join(tmp, 'Neu');
+  assert.equal(setupState({}, base, () => [{ DisplayName: 'Test', UserFolder: tmp }]).dir, dir);
+  assert.equal(setupState({}, base, () => []).dir, path.join(os.homedir(), 'Zeiterfassung'));
+  const old = path.join(tmp, 'Alt');
+  initialize({ dir: old, sap: require('../config.example.json').sap, link: true }, base);
+  const url = await startServer(t, ['-e', `
+    delete process.env.YATS_DATA_DIR;
+    const edge = require('./tools/sap-edge');
+    edge.connect = async () => {};
+    const api = require('./tools/sap-api');
+    api.projectRows = async () => [];
+    api.read = async (a,b) => {
+      const calendar = [];
+      for (let d = a; d <= b; d = api.addDays(d, 1)) calendar.push([d, 8, '']);
+      return { calendar, rows: [[a, a, 1, '9001', '20']] };
+    };
+    require('./server');
+  `], old, base);
+  const year = new Date().getFullYear();
+  const etag = (await fetch(url + 'status')).headers.get('etag');
+  const step = async (body, status = 200) => {
+    const r = await fetch(url + 'sap/initialize', { method: 'POST', headers: {
+      'Content-Type': 'application/json', 'If-Match': etag }, body: JSON.stringify(body) });
+    const result = await r.json();
+    assert.equal(r.status, status, result.error);
+    return result;
+  };
+  const from = `${year}-11-29`;
+  for (const invalid of ['', `${year}-02-31`, `${year + 1}-01-01`]) await step({ dir, from: invalid }, 400);
+  for (const invalid of ['relativ', base, tmp]) await step({ dir: invalid, from }, 400);
+  const first = await step({ dir, from });
+  assert.equal(first.total, 2);
+  assert.equal(first.next, `${year}-12-01`);
+  await step({ token: first.token, cancel: true });
+  assert.equal(fs.existsSync(dir), false);
+  assert.equal(resolveDir({}, null, base), fs.realpathSync(old));
+  const second = await step({ token: (await step({ dir, from })).token });
+  assert.equal(fs.existsSync(dir), false);
+  assert.equal((await step({ token: second.token })).sapRows, 2);
+  assert.equal(resolveDir({}, null, base), fs.realpathSync(dir));
+  assert.equal((await (await fetch(url + 'config/ui')).json()).dataDir, fs.realpathSync(dir));
+  assert.deepEqual((await (await fetch(url + 'entries')).json()).entries.map(b => b.date), [from, `${year}-12-01`]);
+  assert.equal(fs.readFileSync(path.join(old, 'buchungen.csv'), 'utf8').trim().split('\n').length, 1);
 });
 
 test('UI-API speichert mit Revision und lehnt veraltetes PUT ab', async t => {
@@ -290,7 +340,7 @@ test('Projektziele je Paket und Rolle, historische Ziele auch nach dem nächsten
   assert.deepEqual(parseCsv(csv, ';', true).filter(p => p.Arbeitspaket === 'A').map(p => p.Buchbar), ['Ja', 'Nein']);
 });
 
-test('Jahresimport schützt offene Zeilen und wiederholt einen Schaltmonat ohne Transfer oder Duplikate', async t => {
+test('Zeitraumimport schützt offene Zeilen und wiederholt einen Schaltmonat ohne Transfer oder Duplikate', async t => {
   const edge = require('../tools/sap-edge');
   const api = require('../tools/sap-api');
   const sap = require('../tools/sap');
@@ -304,20 +354,48 @@ test('Jahresimport schützt offene Zeilen und wiederholt einen Schaltmonat ohne 
   }));
   await data.change(data.revision(), () => store.save(open));
   const before = store.load();
-  const calendar = Array.from({ length: 29 }, (_, i) => [api.addDays('2024-02-01', i), 8, '']);
+  let incomplete = false;
+  const ranges = [];
   t.mock.method(api, 'read', async (from, to) => {
-    assert.deepEqual([from, to], ['2024-02-01', date]);
-    return { calendar, rows: [['s3', date, 1, '9001', '20']] };
+    ranges.push([from, to]);
+    const calendar = [];
+    for (let d = from; d <= to; d = api.addDays(d, 1)) calendar.push([d, 8, '']);
+    if (incomplete && from === '2024-03-01') calendar.pop();
+    return { calendar, rows: to === date ? [['s3', date, 1, '9001', '20']] : [] };
   });
-  const run = () => data.change(data.revision(), () => sap.initializeMonth(2024, 2));
+  const run = async () => {
+    const steps = sap.initializeRange('2024-02-17', data.dir);
+    const initial = data.revision();
+    for (;;) {
+      const { result, revision } = await data.change(initial, () => steps.next());
+      if (result.done) return { result: result.value, revision };
+      assert.equal(revision, initial);
+    }
+  };
   const { result, revision } = await run();
+  assert.deepEqual(ranges[0], ['2024-02-17', date]);
+  assert.deepEqual(ranges.at(-1), [`${new Date().getFullYear()}-12-01`, `${new Date().getFullYear()}-12-31`]);
   assert.equal(result.conflicts.length, 3);
   assert.equal(result.newSap, 1);
   assert.equal((await run()).revision, revision);
   assert.deepEqual(store.load().filter(b => b.status !== 'sap').map(b => ({ ...b, start: 0 })),
     before.map(b => ({ ...b, start: 0 })));
   assert.equal(edge.batch.mock.callCount(), 0);
-  calendar.pop();
+  incomplete = true;
   await assert.rejects(run(), /unvollständig/);
+  assert.equal(data.revision(), revision);
+});
+
+test('Schreibfehler beim Import setzt bereits ersetzte Tabellen zurück', async t => {
+  const revision = data.revision();
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (src, dest) => {
+    if (dest === data.file('kalender.csv')) throw Error('Testfehler');
+    rename(src, dest);
+  });
+  await assert.rejects(data.change(revision, () => data.applyImport(data.dir, () => {
+    data.write('projekte.csv', data.read('projekte.csv') + '\r\n');
+    data.write('kalender.csv', data.read('kalender.csv') + '\r\n');
+  })), /Testfehler/);
   assert.equal(data.revision(), revision);
 });

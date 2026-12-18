@@ -101,30 +101,40 @@ async function checkSync() {
   run('state.entries = []; ui.sfEnabled = false; render = fetchEntries = toast = () => {}');
   context.fetch = () => new Promise(noop);
   run('state.weekStart = new Date(2024, 11, 30)');
-  assert.equal(run('initWeek().year'), 2024);
-  context.localStorage.getItem = () => 'false';
-  assert.equal(run('initWeek().year'), 2025);
-  for (const n of [2, 12]) {
+  const year = new Date().getFullYear();
+  run(`ui.dataDir = 'Test'; $('initDialog').showModal = () => {};
+    $('initDir').reportValidity = $('initFrom').reportValidity = () => true`);
+  for (const mode of ['cancel', 'error', 'success']) {
     run('showStatus({ needsInitialization: true }); fetchEntries = () => showStatus({ needsInitialization: false })');
     assert.equal(nodes.sapInit.hidden, false);
     assert.equal(nodes.sapSync.hidden, true);
     const calls = [];
     run('fn => sapCall = fn')(async (url, body) => {
       assert.equal(url, '/api/sap/initialize');
-      assert.equal(body.year, 2025);
-      calls.push(body.month);
-      if (n === 2 && body.month === n) nodes.initCancel.onclick();
-      return { sapRows: 0, conflicts: [] };
+      calls.push({ ...body });
+      const n = calls.length;
+      if (body.cancel) return { cancelled: true };
+      if (n === 2 && mode === 'cancel') nodes.initCancel.onclick();
+      if (n === 2 && mode === 'error') throw Error('Testfehler');
+      if (n === 14) return { dir: 'Neu', sapRows: 1, conflicts: [] };
+      return { token: String(n), completed: n, total: 13,
+        next: n < 13 ? `${year}-${String(n).padStart(2, '0')}-01` : undefined };
     });
-    run(`$('initDialog').showModal = () => {}`);
     nodes.sapInit.onclick();
+    assert.equal(nodes.initDir.value, 'Test');
+    assert.equal(nodes.initFrom.value, `${year}-01-01`);
+    assert.equal(nodes.initFrom.max, `${year}-12-31`);
+    nodes.initFrom.value = `${year - 1}-12-18`;
+    nodes.initDir.value = 'Neu';
     await nodes.initStart.onclick();
-    assert.deepEqual(calls, Array.from({ length: n }, (_, i) => i + 1));
-    assert.equal(nodes.initProgress.value, n);
-    assert.equal(nodes.sapInit.hidden, true);
-    assert.equal(nodes.sapSync.hidden, false);
-    assert.equal(nodes.initStart.hidden, n === 12);
-    assert.match(nodes.initStatus.textContent, n === 2 ? /Abgebrochen/ : /Fertig/);
+    assert.deepEqual(calls[0], { dir: 'Neu', from: `${year - 1}-12-18` });
+    if (mode === 'cancel') assert.deepEqual(calls[2], { token: '2', cancel: true });
+    assert.equal(calls.length, mode === 'success' ? 14 : mode === 'cancel' ? 3 : 2);
+    assert.equal(nodes.initProgress.value, mode === 'success' ? 13 : mode === 'cancel' ? 2 : 1);
+    assert.equal(nodes.sapInit.hidden, mode === 'success');
+    assert.equal(nodes.sapSync.hidden, mode !== 'success');
+    assert.equal(nodes.initStart.hidden, mode === 'success');
+    assert.match(nodes.initStatus.textContent, mode === 'success' ? /Fertig/ : mode === 'cancel' ? /Abgebrochen/ : /Testfehler/);
   }
 }
 

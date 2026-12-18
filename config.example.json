@@ -1,0 +1,18 @@
+{
+  "adminProject": "Intern - Verwaltung",
+  "travelKeywords": ["international", "Flug", "flight"],
+  "brands": [
+    { "match": "Wolkenwäscherei Flausch", "colors": ["#e4f1ff", "#12437a", "#287cbe", "#64bdea"] }
+  ],
+  "sap": {
+    "enabled": false,
+    "origin": "https://sap.example.invalid",
+    "client": "100",
+    "language": "DE",
+    "timesheetService": "/odata/demo/",
+    "employeeService": "/odata/people/",
+    "entityType": "Demo.TimeEntry",
+    "partTimeRole": "PART",
+    "kinds": { "9001": "fakturiert", "9002": "nicht fakturiert", "9003": "Reise", "9004": "Teilzeit" }
+  }
+}

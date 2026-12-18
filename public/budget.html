@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YATS – Pre-Booked</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="auswertung.css">
+  <link rel="stylesheet" href="budget.css">
+</head>
+<body class="an">
+  <header class="bar">
+    <button id="back" class="back" title="Zurück zur Zeiterfassung (Alt+←)">‹ Zeiterfassung</button>
+    <b>Pre-Booked</b>
+    <span class="muted">Vorausbuchungen und ihre Abarbeitung</span>
+    <div class="spacer"></div>
+    <span id="asOf" class="muted"></span>
+  </header>
+
+  <main class="an-main">
+    <section id="kpis" class="kpis"></section>
+    <div id="budgets" class="budgets"></div>
+
+    <p class="muted rules">
+      Gilt ab 01.12.2026. Pre-Booked = Kundenbuchungen mit „FORECAST“ im internen Text (ältere im Rechnungstext; vorausgebucht, beim Kunden schon abgerechnet).
+      Abarbeitung = Buchungen auf Intern - Verwaltung, deren <b>interner Text</b> den Suchbegriff des Kunden exakt enthält
+      (ganzes Wort, Groß/klein beachtet, z. B. „<span id="example">Kundenname</span>“); der Rechnungstext bleibt der Text für den Kunden und zählt nicht.
+      Es zählen nur Admin-Buchungen am oder nach dem Tag der ersten Vorausbuchung (Anlagedatum in YATS, sonst
+      Buchungsdatum); frühere Admin-Buchungen mit dem Suchbegriff bleiben außen vor.
+      Kunden, Suchbegriffe und ein abweichendes Startdatum stehen in <code>budget.csv</code>.
+    </p>
+  </main>
+  <script src="brands.js"></script>
+  <script src="budget.js"></script>
+  <script src="back.js"></script>
+</body>
+</html>

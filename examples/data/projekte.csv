@@ -1,0 +1,3 @@
+Kunde;ProjektID;Projekt;Kundenauftrag;Projektleiter;Phase;Aktivitaet;Arbeitspaket;Rolle;Rollencode;Fakturierbar;NichtFakturierbar;Orte;GebuchtStd;SollStd
+Wolkenwäscherei Flausch;DEMO;Himmelsfarben;MOCK;Gräfin Goldquak;;;Regenbogen;Malerei;MAL;X;X;Remote | Others;0;16
+cbs;I-DEMO;Intern - Verwaltung;;;;;;Planung;PLAN;;X;Remote;0;0

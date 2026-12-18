@@ -55,6 +55,7 @@ const runtime = `(() => {
 const out = path.join(root, 'dist');
 fs.mkdirSync(out, { recursive: true });
 if (!fs.lstatSync(out).isDirectory()) throw Error('Ungültiger Ausgabeordner.');
+fs.copyFileSync(path.join(root, 'public', 'favicon.ico'), path.join(out, 'favicon.ico'));
 for (const name of ['index.html', 'app.js', 'style.css', 'brands.js', 'back.js', 'sap-log.js',
   'verlauf.html', 'verlauf.js', 'analytics.html', 'analytics.js', 'analytics.css', 'budget.html', 'budget.js', 'budget.css',
   'auswertung.html', 'auswertung.js', 'auswertung.css']) {
@@ -63,8 +64,10 @@ for (const name of ['index.html', 'app.js', 'style.css', 'brands.js', 'back.js',
   if (name === 'index.html') text = text.replaceAll('SAP-Sync-Verlauf', 'SAP-Sync-Verlauf (Demo)');
   if (name === 'verlauf.html') text = text.replace('Nur in diesem Browserprofil', 'Demo · erfundene Daten, kein SAP-Sync');
   if (name.endsWith('.html')) text = text.replace('<head>', `<head>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
-  <script src="runtime.js"></script>`);
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <link rel="icon" href="favicon.ico">
+  <script src="runtime.js"></script>`).replace('<header class="bar">', `<header class="bar">
+    <img src="favicon.ico" alt="YATS" width="28" height="28">`);
   fs.writeFileSync(path.join(out, name), text);
 }
 fs.writeFileSync(path.join(out, 'runtime.js'), runtime);

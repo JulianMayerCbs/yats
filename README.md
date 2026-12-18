@@ -2,6 +2,9 @@
 
 Lokaler Wochenkalender mit Projektbaum, Zwei-Wochen-FZA, Utilization, Analytics, Pre-Booked und optionalem SAP-Abgleich.
 Node.js 24, keine Paketinstallation. Die öffentliche Demo läuft ausschließlich mit erfundenen Daten.
+Die Beispiel-CSV-Dateien in `examples/data` zeigen den Zeitraum 14.09.–18.12.2026 mit
+Kundenarbeit, Reisen, Vorausbuchungen, Mehrarbeit und Freizeitausgleich. Die letzte Woche
+ist nur bis Mittwoch bebucht. Alle Buchungen sind lokal und enthalten keine SAP-Kennungen.
 
 ## Windows einrichten
 

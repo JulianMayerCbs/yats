@@ -2,7 +2,9 @@
   "adminProject": "Intern - Verwaltung",
   "travelKeywords": ["international", "Flug", "flight"],
   "brands": [
-    { "match": "Wolkenwäscherei Flausch", "colors": ["#e4f1ff", "#12437a", "#287cbe", "#64bdea"] }
+    { "match": "Wolkenwäscherei Flausch", "colors": ["#e4f1ff", "#12437a", "#287cbe", "#64bdea"] },
+    { "match": "Mondpost Knisterstern", "colors": ["#f2eaff", "#492575", "#8755bf", "#b19ae4"] },
+    { "match": "Drachengärtnerei Funkelmoos", "colors": ["#dbf6e9", "#14523a", "#218563", "#58bf94"] }
   ],
   "sap": {
     "enabled": false,

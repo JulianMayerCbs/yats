@@ -1,3 +1,5 @@
 Kunde;ProjektID;Projekt;Kundenauftrag;Projektleiter;Phase;Aktivitaet;Arbeitspaket;Rolle;Rollencode;Fakturierbar;NichtFakturierbar;Orte;GebuchtStd;SollStd
-Wolkenwäscherei Flausch;DEMO;Himmelsfarben;MOCK;Gräfin Goldquak;;;Regenbogen;Malerei;MAL;X;X;Remote | Others;0;16
-cbs;I-DEMO;Intern - Verwaltung;;;;;;Planung;PLAN;;X;Remote;0;0
+Wolkenwäscherei Flausch;DEMO;Himmelsfarben;MOCK;Gräfin Goldquak;;;Regenbogen;Malerei;MAL;X;X;Remote | Others;0;200
+Mondpost Knisterstern;DEMO-MOND;Nachtversand;MOCK-MOND;Kapitän Glitzerhut;;;Sternenroute;Navigation;NAV;X;X;Remote | Others;0;180
+Drachengärtnerei Funkelmoos;DEMO-MOOS;Glutgarten;MOCK-MOOS;Fee Farnlocke;;;Feuerbeet;Gartenkunst;BEET;X;X;Remote | Others;0;160
+Demo-Werkstatt;I-DEMO;Intern - Verwaltung;;;;;;Planung;PLAN;;X;Remote;0;0

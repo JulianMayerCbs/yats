@@ -33,13 +33,20 @@ const runtime = `(() => {
     const url = new URL(path, location.href);
     const method = options.method || 'GET';
     try {
+      if (method === 'GET' && url.pathname === '/api/sap-log') {
+        const entry = { date: '2026-12-15', hours: 2.25, label: 'Himmelsfarben', text: 'Wolken sortieren' };
+        return Response.json([{
+          id: 'demo', started: Date.UTC(2026, 11, 15, 12), message: 'Demo · keine Verbindung zu SAP',
+          delta: [entry], response: Date.UTC(2026, 11, 15, 12, 0, 1), results: [{ ...entry, ok: true }],
+        }]);
+      }
       if (method !== 'GET' && options.headers?.['If-Match'] !== String(version)) throw Error('Neu laden.');
       const body = method === 'GET' ? api.get(url) : api.update(method + ' ' + url.pathname, JSON.parse(options.body));
       return Response.json(body, { headers: { ETag: String(version) } });
     } catch (e) { return Response.json({ error: e.message }, { status: 400 }); }
   };
   document.addEventListener('DOMContentLoaded', () => {
-    for (const id of ['sapSync', 'sapHistory', 'powerOff']) {
+    for (const id of ['sapSync', 'powerOff']) {
       const button = document.getElementById(id);
       if (button) button.hidden = true;
     }
@@ -49,9 +56,12 @@ const out = path.join(root, 'dist');
 fs.mkdirSync(out, { recursive: true });
 if (!fs.lstatSync(out).isDirectory()) throw Error('Ungültiger Ausgabeordner.');
 for (const name of ['index.html', 'app.js', 'style.css', 'brands.js', 'back.js', 'sap-log.js',
-  'analytics.html', 'analytics.js', 'analytics.css', 'budget.html', 'budget.js', 'budget.css',
+  'verlauf.html', 'verlauf.js', 'analytics.html', 'analytics.js', 'analytics.css', 'budget.html', 'budget.js', 'budget.css',
   'auswertung.html', 'auswertung.js', 'auswertung.css']) {
   let text = read('public', name);
+  if (name === 'back.js') text = text.replace("location.href = '/'", "location.href = './'");
+  if (name === 'index.html') text = text.replaceAll('SAP-Sync-Verlauf', 'SAP-Sync-Verlauf (Demo)');
+  if (name === 'verlauf.html') text = text.replace('Nur in diesem Browserprofil', 'Demo · erfundene Daten, kein SAP-Sync');
   if (name.endsWith('.html')) text = text.replace('<head>', `<head>
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <script src="runtime.js"></script>`);

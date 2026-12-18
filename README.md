@@ -47,7 +47,8 @@ Bei Dateisperren Excel schließen. Fehlende Dateien nicht durch leere Tabellen e
 
 - `node --test` und `node tools\check-ui.js` arbeiten mit fiktiven Daten ohne SAP.
 - `node tools\build-pages.js` erzeugt `dist` aus der gemeinsamen UI, Kernlogik und Beispieldaten. Die
-  Demo schreibt nur in den Arbeitsspeicher der jeweiligen Seite. Kein automatisches Veröffentlichen.
+  Demo schreibt nur in den Arbeitsspeicher der jeweiligen Seite. Der Sync-Verlauf zeigt einen
+  erfundenen Beispiellauf ohne SAP-Verbindung. Kein automatisches Veröffentlichen.
 - `node tools\update-ui.js prepare name`, anschließend `check name` und bei gestoppter App
   `install name PRÜFSUMME` wechseln ausschließlich die geprüfte Oberfläche. Rückweg: `undo name`.
 - Vor jedem Push die Remote-Referenzen einschließlich `origin/gh-pages` aktualisieren, dann
